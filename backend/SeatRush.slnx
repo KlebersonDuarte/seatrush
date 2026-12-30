@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/SeatRush.Api/SeatRush.Api.csproj" />
+  <Project Path="tests/SeatRush.Api.Tests/SeatRush.Api.Tests.csproj" />
+</Solution>
