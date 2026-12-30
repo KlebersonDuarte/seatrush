@@ -20,8 +20,21 @@ services:
     mem_limit: 512m
     restart: unless-stopped
 
+  rabbitmq:
+    image: rabbitmq:4.4.2-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: seatrush
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-local-only}
+    volumes:
+      - messages:/var/lib/rabbitmq
+    mem_limit: 384m
+    restart: unless-stopped
+
   migrate:
-    build: .
+    build:
+      context: .
+      target: api
     image: seatrush-api
     command: [migrate, --demo]
     environment:
@@ -31,11 +44,14 @@ services:
         condition: service_healthy
 
   api:
-    build: .
+    build:
+      context: .
+      target: api
     image: seatrush-api
     environment:
       ConnectionStrings__SeatRush: Host=postgres;Database=seatrush;Username=seatrush_app;Password=${APP_PASSWORD:-local-only};Maximum Pool Size=40;Timeout=5;Command Timeout=10
       Reservations__HoldTime: ${HOLD_TIME:-00:05:00}
+      Reservations__PaymentTime: ${PAYMENT_TIME:-00:02:00}
     ports:
       - 127.0.0.1:4100:8080
     depends_on:
@@ -47,5 +63,41 @@ services:
     mem_limit: 256m
     restart: unless-stopped
 
+  worker:
+    build:
+      context: .
+      target: worker
+    image: seatrush-worker
+    environment:
+      ConnectionStrings__SeatRush: Host=postgres;Database=seatrush;Username=seatrush_app;Password=${APP_PASSWORD:-local-only};Maximum Pool Size=20;Timeout=5;Command Timeout=10
+      ConnectionStrings__RabbitMq: amqp://seatrush:${RABBITMQ_PASSWORD:-local-only}@rabbitmq:5672
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_started
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 192m
+    restart: unless-stopped
+
+  payments:
+    build:
+      context: .
+      target: payments
+    image: seatrush-payments
+    environment:
+      ConnectionStrings__RabbitMq: amqp://seatrush:${RABBITMQ_PASSWORD:-local-only}@rabbitmq:5672
+    depends_on:
+      rabbitmq:
+        condition: service_started
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    restart: unless-stopped
+
 volumes:
   database:
+  messages:

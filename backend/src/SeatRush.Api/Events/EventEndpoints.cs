@@ -1,3 +1,5 @@
+using SeatRush.Sales.Events;
+
 namespace SeatRush.Api.Events;
 
 public static class EventEndpoints

@@ -1,0 +1,95 @@
+using Dapper;
+using Npgsql;
+
+namespace SeatRush.Sales.Events;
+
+public enum SaleStatus { Scheduled, OnSale, Closed }
+
+public enum SeatStatus { Available, Held, Sold }
+
+public sealed record EventSummary(
+    Guid Id, string Name, string Room, string City, DateTime SalesOpenAt, DateTime StartsAt, SaleStatus Status,
+    int LowestPriceCents, int HighestPriceCents, int TicketsLeft);
+
+public sealed record EventDetails(
+    Guid Id, string Name, string Room, string City, DateTime SalesOpenAt, DateTime StartsAt, SaleStatus Status,
+    int TotalTickets, int TicketsLeft, int HalfPriceTickets, int HalfPriceTicketsLeft, DateTime HalfPriceReservedUntil)
+{
+    public IReadOnlyList<PriceArea> Areas { get; init; } = [];
+}
+
+public sealed record PriceArea(string Area, int FullPriceCents, int HalfPriceCents);
+
+public sealed record MapSeat(Guid Id, string Area, string Row, int Number, SeatStatus Status);
+
+public sealed class EventCatalog(NpgsqlDataSource database)
+{
+    private const string Status = """
+        CASE WHEN e.starts_at <= statement_timestamp() THEN 'Closed'
+             WHEN e.sales_open_at <= statement_timestamp() THEN 'OnSale'
+             ELSE 'Scheduled' END
+        """;
+
+    public async Task<IEnumerable<EventSummary>> ListUpcomingAsync(CancellationToken cancellation)
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellation);
+        return await connection.QueryAsync<EventSummary>(new CommandDefinition($"""
+            SELECT e.id AS Id, e.name AS Name, r.name AS Room, r.city AS City,
+                   e.sales_open_at AS SalesOpenAt, e.starts_at AS StartsAt, {Status} AS Status,
+                   min(p.full_price_cents) / 2 AS LowestPriceCents, max(p.full_price_cents) AS HighestPriceCents,
+                   c.public_total - c.half_taken - c.general_taken AS TicketsLeft
+            FROM events e
+            JOIN rooms r ON r.id = e.room_id
+            JOIN price_areas p ON p.event_id = e.id
+            JOIN event_counters c ON c.event_id = e.id
+            WHERE e.starts_at > statement_timestamp()
+            GROUP BY e.id, r.id, c.event_id
+            ORDER BY e.starts_at, e.id
+            """, cancellationToken: cancellation));
+    }
+
+    public async Task<EventDetails?> FindAsync(Guid eventId, CancellationToken cancellation)
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellation);
+        var details = await connection.QuerySingleOrDefaultAsync<EventDetails>(new CommandDefinition($"""
+            SELECT e.id AS Id, e.name AS Name, r.name AS Room, r.city AS City,
+                   e.sales_open_at AS SalesOpenAt, e.starts_at AS StartsAt, {Status} AS Status,
+                   c.public_total AS TotalTickets, c.public_total - c.half_taken - c.general_taken AS TicketsLeft,
+                   c.half_reserved AS HalfPriceTickets,
+                   least(c.half_reserved - c.half_taken, c.public_total - c.half_taken - c.general_taken)
+                       AS HalfPriceTicketsLeft,
+                   e.starts_at - interval '48 hours' AS HalfPriceReservedUntil
+            FROM events e
+            JOIN rooms r ON r.id = e.room_id
+            JOIN event_counters c ON c.event_id = e.id
+            WHERE e.id = @eventId
+            """, new { eventId }, cancellationToken: cancellation));
+        if (details is null) return null;
+
+        var areas = await connection.QueryAsync<PriceArea>(new CommandDefinition("""
+            SELECT area AS Area, full_price_cents AS FullPriceCents, full_price_cents / 2 AS HalfPriceCents
+            FROM price_areas
+            WHERE event_id = @eventId
+            ORDER BY full_price_cents DESC, area
+            """, new { eventId }, cancellationToken: cancellation));
+        return details with { Areas = areas.AsList() };
+    }
+
+    public async Task<IReadOnlyList<MapSeat>> ReadMapAsync(Guid eventId, CancellationToken cancellation)
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellation);
+        var seats = await connection.QueryAsync<MapSeat>(new CommandDefinition("""
+            SELECT s.id AS Id, s.area AS Area, s.row_label AS Row, s.number AS Number,
+                   CASE WHEN a.status = 'sold' THEN 'Sold'
+                        WHEN a.expires_at > statement_timestamp() THEN 'Held'
+                        ELSE 'Available' END AS Status
+            FROM events e
+            JOIN price_areas p ON p.event_id = e.id
+            JOIN seats s ON s.room_id = e.room_id AND s.area = p.area
+            LEFT JOIN seat_allocations a ON a.event_id = e.id AND a.seat_id = s.id
+            WHERE e.id = @eventId
+            ORDER BY s.area, length(s.row_label), s.row_label, s.number
+            """, new { eventId }, cancellationToken: cancellation));
+        return seats.AsList();
+    }
+}

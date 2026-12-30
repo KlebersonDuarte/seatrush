@@ -10,6 +10,9 @@ public static class Problems
     public static IResult InvalidRequest(string detail) =>
         Create(StatusCodes.Status400BadRequest, "invalid_request", detail);
 
+    public static IResult Conflict(string code, string detail, params (string Name, object? Value)[] extensions) =>
+        Create(StatusCodes.Status409Conflict, code, detail, extensions);
+
     public static IResult Create(
         int status, string code, string detail, params (string Name, object? Value)[] extensions)
     {

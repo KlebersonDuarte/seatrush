@@ -1,4 +1,5 @@
 using SeatRush.Api.Events;
+using SeatRush.Sales.Reservations;
 
 namespace SeatRush.Api.Reservations;
 
@@ -12,65 +13,60 @@ public static class ReservationEndpoints
     {
         api.MapPost("/buyer-session", (HttpContext context) =>
         {
-            Buyer.StartSession(context);
+            BuyerSession.Start(context);
             return Results.NoContent();
         });
 
         var reservation = api.MapGroup("/events/{eventId:guid}/reservation");
         reservation.MapPost("", ReserveAsync);
         reservation.MapGet("", async (
-            Guid eventId, Buyer? buyer, ReservationStore store, CancellationToken cancellation) =>
+            Guid eventId, BuyerSession? session, ReservationStore store, CancellationToken cancellation) =>
         {
-            if (buyer is null) return SessionRequired();
-            return await store.FindAsync(eventId, buyer, cancellation) is { } current
+            if (session is null) return BuyerSession.Required();
+            return await store.FindAsync(eventId, session.Buyer, cancellation) is { } current
                 ? Results.Ok(current)
                 : Problems.NotFound("You have no reservation for this event.");
         });
         reservation.MapDelete("", async (
-            Guid eventId, Buyer? buyer, ReservationStore store, CancellationToken cancellation) =>
+            Guid eventId, BuyerSession? session, ReservationStore store, CancellationToken cancellation) =>
         {
-            if (buyer is null) return SessionRequired();
-            await store.ReleaseAsync(eventId, buyer, cancellation);
-            return Results.NoContent();
+            if (session is null) return BuyerSession.Required();
+            return await store.ReleaseAsync(eventId, session.Buyer, cancellation)
+                ? Results.NoContent()
+                : Problems.Conflict("payment_in_progress", "The payment is being processed. Wait for the answer.");
         });
     }
 
     private static async Task<IResult> ReserveAsync(
-        Guid eventId, Buyer? buyer, ReserveRequest request, ReservationStore store, CancellationToken cancellation)
+        Guid eventId, BuyerSession? session, ReserveRequest request, ReservationStore store, CancellationToken cancellation)
     {
-        if (buyer is null) return SessionRequired();
+        if (session is null) return BuyerSession.Required();
         var choices = request.Seats.OfType<SeatChoice>().ToList();
         if (choices.Count != request.Seats.Count || choices.Count is 0 or > MostSeats)
             return Problems.InvalidRequest($"Choose from 1 to {MostSeats} seats.");
         if (choices.DistinctBy(choice => choice.SeatId).Count() != choices.Count)
             return Problems.InvalidRequest("Each seat can be chosen only once.");
 
-        return await store.ReserveAsync(eventId, buyer, choices, cancellation) switch
+        return await store.ReserveAsync(eventId, session.Buyer, choices, cancellation) switch
         {
             ReserveResult.Created created => Results.Created((string?)null, created.Reservation),
             ReserveResult.Repeated repeated => Results.Ok(repeated.Reservation),
             ReserveResult.UnknownEvent => EventEndpoints.UnknownEvent(),
             ReserveResult.UnknownSeat => Problems.Create(
                 StatusCodes.Status422UnprocessableEntity, "unknown_seat", "One of the seats is not part of this event."),
-            ReserveResult.SaleNotOpen notOpen => Conflict(
+            ReserveResult.SaleNotOpen notOpen => Problems.Conflict(
                 "sale_not_open", "The sale has not started yet.", ("opensAt", notOpen.OpensAt)),
-            ReserveResult.SaleClosed => Conflict("sale_closed", "The sale for this event has ended."),
-            ReserveResult.SeatsTaken taken => Conflict(
+            ReserveResult.SaleClosed => Problems.Conflict("sale_closed", "The sale for this event has ended."),
+            ReserveResult.SeatsTaken taken => Problems.Conflict(
                 "seats_taken", "Someone was faster. Choose other seats.", ("seatIds", taken.SeatIds)),
-            ReserveResult.AnotherReservation => Conflict(
+            ReserveResult.AnotherReservation => Problems.Conflict(
                 "reservation_exists", "You already have a reservation for this event. Release it to choose other seats."),
-            ReserveResult.HalfPriceSoldOut => Conflict(
+            ReserveResult.HalfPriceSoldOut => Problems.Conflict(
                 "half_price_sold_out", "There are not enough half-price tickets left."),
-            ReserveResult.FullPriceSoldOut soldOut => Conflict(
+            ReserveResult.FullPriceSoldOut soldOut => Problems.Conflict(
                 "full_price_sold_out", "The remaining tickets are reserved for half price until the date shown.",
                 ("reserveReleasedAt", soldOut.ReserveReleasedAt)),
             var unexpected => throw new InvalidOperationException($"Unexpected result {unexpected}.")
         };
     }
-
-    private static IResult SessionRequired() => Problems.Create(
-        StatusCodes.Status401Unauthorized, "buyer_session_required", "Start a buyer session first.");
-
-    private static IResult Conflict(string code, string detail, params (string, object?)[] extensions) =>
-        Problems.Create(StatusCodes.Status409Conflict, code, detail, extensions);
 }

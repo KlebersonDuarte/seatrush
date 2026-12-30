@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Dapper" Version="2.1.100" />
+    <PackageReference Include="dbup-postgresql" Version="7.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" Version="10.0.16" />
+    <PackageReference Include="Npgsql" Version="10.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SeatRush.Messages/SeatRush.Messages.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Existing databases recorded the scripts under these names. Another name would run them again. -->
+    <EmbeddedResource Include="Database/Scripts/*.sql" LogicalName="SeatRush.Api.Database.Scripts.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Database/Demonstration.sql" LogicalName="Demonstration.sql" />
+  </ItemGroup>
+</Project>
