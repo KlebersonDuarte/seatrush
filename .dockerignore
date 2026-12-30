@@ -1,0 +1,6 @@
+*
+!backend/global.json
+!backend/Directory.Build.props
+!backend/src
+**/bin
+**/obj

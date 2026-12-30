@@ -1,0 +1,51 @@
+name: seatrush
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-only}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:-local-only}
+      APP_PASSWORD: ${APP_PASSWORD:-local-only}
+    volumes:
+      - database:/var/lib/postgresql
+      - ./backend/database/create-users.sh:/docker-entrypoint-initdb.d/create-users.sh:ro
+    ports:
+      - 127.0.0.1:4110:5432
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U postgres -d seatrush"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    mem_limit: 512m
+    restart: unless-stopped
+
+  migrate:
+    build: .
+    image: seatrush-api
+    command: [migrate, --demo]
+    environment:
+      ConnectionStrings__SeatRush: Host=postgres;Database=seatrush;Username=seatrush_owner;Password=${OWNER_PASSWORD:-local-only}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: .
+    image: seatrush-api
+    environment:
+      ConnectionStrings__SeatRush: Host=postgres;Database=seatrush;Username=seatrush_app;Password=${APP_PASSWORD:-local-only};Maximum Pool Size=40;Timeout=5;Command Timeout=10
+      Reservations__HoldTime: ${HOLD_TIME:-00:05:00}
+    ports:
+      - 127.0.0.1:4100:8080
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    restart: unless-stopped
+
+volumes:
+  database:
