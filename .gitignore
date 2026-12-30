@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+*.log
+.idea/
+.vs/
+.vscode/
+*.user
+bin/
+obj/
+TestResults/
+secrets/
