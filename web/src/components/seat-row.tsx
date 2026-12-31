@@ -109,9 +109,9 @@ function Seat({
       <use key={look} href={`#seat-${look}`} className="shape animate-enter" />
       {hasNumber && (
         <text
-          y="3"
+          y="2"
           textAnchor="middle"
-          className={`font-display text-[16px] font-extrabold ${look === 'mine' ? 'fill-pit' : 'fill-haze'}`}
+          className={`font-display text-[16px] font-extrabold ${look === 'mine' ? 'fill-ink' : 'fill-haze'}`}
         >
           {seat.number}
         </text>

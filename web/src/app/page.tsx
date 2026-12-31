@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Audience } from '@/components/audience';
+import { PosterArt } from '@/components/poster-art';
 import { readEvents } from '@/lib/box-office';
 import {
   formatCount,
@@ -15,88 +15,98 @@ import type { EventSummary } from '@/lib/types';
 export default async function Home() {
   const events = await readEvents();
   return (
-    <>
-      <section className="relative isolate overflow-hidden px-4 pt-10 pb-64 sm:px-8 sm:pt-14 sm:pb-80">
-        <h1 className="max-w-[13ch] title-huge">Find your seat in the dark</h1>
-        <p className="mt-5 max-w-[46ch] text-lg text-mist">
-          This is the room as the artist sees it. Pick a seat on the live map, hold it for five minutes and
-          pay before the light goes out.
-        </p>
-        <Audience
-          id="room"
-          rows={7}
-          taken={0.74}
-          lit={[4, 6]}
-          className="absolute inset-x-0 bottom-0 -z-10 h-60 w-full sm:h-80"
-        />
+    <div className="facade">
+      <section className="mx-auto max-w-[104rem] px-3 pt-2 sm:px-8 sm:pt-4">
+        <div className="marquee">
+          <div className="lightbox animate-switch-on px-2 py-5 text-center sm:px-8 sm:py-7">
+            <h1 className="letters title-huge">Pick a show, then pick your seat</h1>
+            <p className="mx-auto mt-3 max-w-[80ch] sm:text-lg">
+              See the room from the stage, choose your place on the live map and keep it for five minutes
+              while you pay.
+            </p>
+          </div>
+        </div>
+        <div className="soffit" aria-hidden="true" />
       </section>
-      <section aria-labelledby="events" className="px-4 pt-12 sm:px-8">
-        <h2 id="events" className="text-4xl">
+      <section aria-labelledby="events" className="mx-auto max-w-[104rem] px-4 pt-6 sm:px-8 sm:pt-8">
+        <h2 id="events" className="sr-only">
           Next events
         </h2>
         {events.length === 0 ? (
-          <p className="mt-6 text-mist">
+          <p className="py-16 text-center text-lg text-mist">
             No events are on sale. New ones appear here when they are announced.
           </p>
         ) : (
-          <ul className="mt-6 grid gap-5">
-            {events.map((event) => (
-              <EventStub key={event.id} event={event} />
+          <ul className="flex flex-wrap justify-center gap-x-10 gap-y-14">
+            {events.map((event, index) => (
+              <Poster key={event.id} event={event} index={index} />
             ))}
           </ul>
         )}
       </section>
-    </>
+    </div>
   );
 }
 
-function EventStub({ event }: { event: EventSummary }) {
+function Poster({ event, index }: { event: EventSummary; index: number }) {
   const isSoldOut = event.ticketsLeft <= 0;
-  const price =
-    event.lowestPriceCents === event.highestPriceCents
-      ? formatMoney(event.lowestPriceCents)
-      : `${formatMoney(event.lowestPriceCents)} to ${formatMoney(event.highestPriceCents)}`;
+  const canBuy = event.status === 'on_sale' && !isSoldOut;
   return (
-    <li className="group relative grid overflow-hidden rounded-lg bg-pit sm:grid-cols-[9rem_1fr]">
-      <div className="flex items-baseline gap-2 border-house border-dashed px-5 pt-5 font-display sm:flex-col sm:gap-0 sm:border-r-3 sm:py-6">
-        <span className="font-black text-6xl leading-none sm:text-7xl">{formatDay(event.startsAt)}</span>
-        <span className="font-bold text-2xl text-mist">{formatMonth(event.startsAt)}</span>
-      </div>
-      <div className="relative isolate flex min-w-0 flex-col justify-between gap-5 p-5 sm:p-6 lg:flex-row lg:items-end">
-        <Audience
-          id={`room-${event.id}`}
-          rows={4}
-          taken={1 - event.ticketsLeft / Math.max(1, event.totalTickets)}
-          className="absolute inset-0 -z-10 size-full opacity-50 transition-opacity duration-300 [mask-image:linear-gradient(to_right,transparent_15%,#000_60%)] group-hover:opacity-90"
-        />
-        <div className="min-w-0">
-          <h3 className="wrap-anywhere text-[min(3rem,12vw)]">
-            <Link href={`/events/${event.id}`} className="after:absolute after:inset-0 hover:text-tungsten">
-              {event.name}
-            </Link>
-          </h3>
-          <p className="mt-2 text-haze">
-            {event.room}, {event.city}
+    <li
+      data-show={event.artwork}
+      className="group relative flex w-full max-w-120 min-w-0 animate-hang flex-col sm:w-[calc((100%-2.5rem)/2)] lg:w-[calc((100%-5rem)/3)]"
+      style={{ animationDelay: `${450 + Math.min(index, 8) * 110}ms` }}
+    >
+      <div className="case">
+        <div className="case-glass relative isolate flex aspect-[4/5] flex-col justify-between overflow-hidden rounded-sm p-4 sm:p-5">
+          <PosterArt
+            artwork={event.artwork}
+            className="absolute inset-0 -z-10 size-full transition-[scale] duration-700 group-hover:scale-105"
+          />
+          <div className="absolute inset-x-0 bottom-0 -z-10 h-3/5 bg-linear-to-t from-pit via-pit/75 to-transparent" />
+          <p className="w-fit rounded-sm bg-stock px-3 pt-2 pb-1.5 text-center font-display text-ink shadow-lg">
+            <span className="block font-black text-4xl leading-none">{formatDay(event.startsAt)}</span>
+            <span className="block font-bold text-lg leading-tight">{formatMonth(event.startsAt)}</span>
           </p>
-          <p className="text-haze">
-            <time dateTime={event.startsAt}>
+          <div className="@container">
+            <h3 className="wrap-anywhere sign text-[min(3.75rem,24cqw)]">
+              <Link href={`/events/${event.id}`} className="after:absolute after:inset-0">
+                {event.name}
+              </Link>
+            </h3>
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-1 flex-col gap-4 px-1 pt-5">
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+          <p>
+            <span className="block font-bold">
+              {event.room}, {event.city}
+            </span>
+            <time dateTime={event.startsAt} className="text-mist">
               {formatDate(event.startsAt)} at {formatTime(event.startsAt)}
             </time>
           </p>
+          <p className="font-black font-display text-2xl leading-snug">{describePrice(event)}</p>
         </div>
-        <div className="shrink-0 self-start lg:self-end lg:text-right">
-          <p className="font-bold">{price}</p>
-          <p>{describeSale(event, isSoldOut)}</p>
-          {event.status === 'on_sale' && !isSoldOut && (
-            <span className="button button-main mt-3 group-hover:bg-stock" aria-hidden="true">
-              Choose seats
-            </span>
-          )}
+        <div className="mt-auto space-y-3">
+          <p className="text-mist">{describeSale(event, isSoldOut)}</p>
+          <span
+            aria-hidden="true"
+            className={`button w-full ${canBuy ? 'button-main group-hover:bg-stock' : 'button-quiet group-hover:bg-velvet'}`}
+          >
+            {canBuy ? 'Choose seats' : 'See the room'}
+          </span>
         </div>
       </div>
     </li>
   );
 }
+
+const describePrice = ({ lowestPriceCents, highestPriceCents }: EventSummary) =>
+  lowestPriceCents === highestPriceCents
+    ? formatMoney(lowestPriceCents)
+    : `${formatMoney(lowestPriceCents)} to ${formatMoney(highestPriceCents)}`;
 
 function describeSale({ status, salesOpenAt, ticketsLeft, totalTickets }: EventSummary, isSoldOut: boolean) {
   if (status === 'closed') return 'The sale has ended';

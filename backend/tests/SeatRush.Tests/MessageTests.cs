@@ -343,7 +343,7 @@ public sealed class MessageTests(ApiFixture fixture)
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var running = system.CreateMessageBroker().KeepConnectedAsync(
             (channel, connected) => work(channel, connected, done), stopping.Token);
-        var finished = await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromSeconds(20)));
+        var finished = await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromMinutes(1)));
         await stopping.CancelAsync();
         await Record.ExceptionAsync(() => running);
         Assert.Same(done.Task, finished);

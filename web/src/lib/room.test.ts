@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { applyUpdate, findBestSeats, findClosestSeat, findNeighbor, layOutRoom, takenSeats } from './room';
+import {
+  applyUpdate,
+  findBestSeats,
+  findClosestSeat,
+  findGroupAt,
+  findNeighbor,
+  layOutRoom,
+  takenSeats,
+} from './room';
 import type { MapSeat } from './types';
 
 const areas = [
@@ -88,6 +96,36 @@ describe('best seats', () => {
     const broken = createSeats('Floor', 1, 5).filter(({ number }) => number !== 3);
     const best = findBestSeats(layOutRoom(broken, areas), freeExcept(), 3);
     expect(best?.together).toBe(false);
+  });
+});
+
+describe('sitting together from a chosen seat', () => {
+  const at = (id: string, count: number, isFree = freeExcept()) => {
+    const seat = room.rows.flatMap(({ seats }) => seats).find((other) => other.id === id);
+    if (!seat) throw new Error('No seat');
+    return ids(findGroupAt(room, seat, count, isFree));
+  };
+
+  it('starts at the seat and turns back at the wall or at a taken seat', () => {
+    expect(at('Floor-B3', 3)).toEqual(['Floor-B3', 'Floor-B4', 'Floor-B5']);
+    expect(at('Floor-B8', 3)).toEqual(['Floor-B6', 'Floor-B7', 'Floor-B8']);
+    expect(at('Floor-B3', 3, freeExcept('Floor-B5'))).toEqual(['Floor-B2', 'Floor-B3', 'Floor-B4']);
+  });
+
+  it('gives fewer seats when the group does not fit', () => {
+    expect(at('Floor-B3', 4, freeExcept('Floor-B2', 'Floor-B5'))).toEqual(['Floor-B3', 'Floor-B4']);
+    expect(at('Balcony-A1', 6)).toHaveLength(6);
+    expect(at('Floor-A1', 1)).toEqual(['Floor-A1']);
+  });
+
+  it('does not jump over a missing number', () => {
+    const broken = layOutRoom(
+      createSeats('Floor', 1, 5).filter(({ number }) => number !== 3),
+      areas,
+    );
+    const seat = broken.rows[0]?.seats[1];
+    if (!seat) throw new Error('No seat');
+    expect(ids(findGroupAt(broken, seat, 3, () => true))).toEqual(['Floor-A1', 'Floor-A2']);
   });
 });
 

@@ -45,6 +45,26 @@ public sealed class EventTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task The_artwork_of_the_show_follows_the_event_and_the_order()
+    {
+        var sale = await TestSale.CreateAsync(fixture, seats: 2);
+        await using var database = await fixture.Owner.OpenConnectionAsync();
+        await database.ExecuteAsync("UPDATE events SET artwork = 'moons' WHERE id = @EventId", new { sale.EventId });
+        var buyer = await fixture.BuyerAsync();
+        await sale.StartPaymentAsync(buyer, [0]);
+
+        var details = await visitor.GetFromJsonAsync<JsonElement>(sale.Path);
+        var events = await visitor.GetFromJsonAsync<JsonElement>("/api/v1/events");
+        var orders = await buyer.GetFromJsonAsync<JsonElement>("/api/v1/orders");
+        var listed = Assert.Single(orders.EnumerateArray());
+        var order = await buyer.GetFromJsonAsync<JsonElement>($"/api/v1/orders/{listed.GetProperty("id").GetGuid()}");
+
+        var inList = events.EnumerateArray().Single(item => item.GetProperty("id").GetGuid() == sale.EventId);
+        Assert.All([details, inList, listed, order],
+            item => Assert.Equal("moons", item.GetProperty("artwork").GetString()));
+    }
+
+    [Fact]
     public async Task Map_shows_held_expired_and_sold_seats()
     {
         var sale = await TestSale.CreateAsync(fixture, seats: 10);

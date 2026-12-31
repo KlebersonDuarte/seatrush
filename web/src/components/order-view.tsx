@@ -15,6 +15,7 @@ import { useCountdown, useReturn } from '@/lib/use-time';
 import { PRICE_NAMES } from './checkout';
 import { MessagePage } from './message-page';
 import { type Message, Notice } from './notice';
+import { PosterArt } from './poster-art';
 
 const ASK_AGAIN = 1_000;
 const ASK_FOR_LATE_ANSWER = 5_000;
@@ -81,7 +82,7 @@ export function OrderView({ orderId }: { orderId: string }) {
     );
 
   return (
-    <div className="px-4 pt-6 sm:px-8 sm:pt-10">
+    <div data-page-show={order?.artwork} className="mx-auto max-w-[96rem] px-4 pt-6 sm:px-8 sm:pt-10">
       <Notice message={message} />
       {order ? (
         <Order order={order} onChange={setOrder} onMessage={setMessage} onRead={read} />
@@ -126,7 +127,7 @@ function Order({
         transition={{ duration: 0.3 }}
         aria-live="polite"
       >
-        <h1 ref={heading} tabIndex={-1} className="max-w-[18ch] title-big outline-none">
+        <h1 ref={heading} tabIndex={-1} className="max-w-[18ch] title-big sign outline-none">
           {title}
         </h1>
         <div className="mt-4 max-w-[60ch] text-lg text-mist">{body}</div>
@@ -143,11 +144,11 @@ function Order({
         </ul>
       )}
 
-      <section aria-labelledby="purchase" className="max-w-2xl">
+      <section aria-labelledby="purchase" className="rounded-xl bg-pit p-5 sm:p-7">
         <h2 id="purchase" className="text-3xl">
           Purchase
         </h2>
-        <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_minmax(0,1fr)] [&_dt]:text-mist">
+        <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-[8rem_minmax(0,1fr)] xl:grid-cols-[8rem_minmax(0,1fr)_8rem_minmax(0,1fr)] max-sm:gap-y-0 max-sm:[&_dt]:mt-2 [&_dt]:text-mist">
           <dt>Event</dt>
           <dd>
             {order.eventName}, {formatMoment(order.startsAt)}
@@ -276,8 +277,11 @@ function Ticket({ order, seat, index }: { order: OrderDetails; seat: OrderSeat; 
       initial={{ opacity: 0, y: -28, rotate: -1.5 }}
       animate={{ opacity: 1, y: 0, rotate: 0 }}
       transition={{ duration: 0.45, delay: Math.min(index * 0.09, 0.5), ease: [0.2, 0.8, 0.2, 1] }}
-      className="ticket grid text-pit sm:grid-cols-[minmax(0,1fr)_auto]"
+      className="ticket grid text-ink sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto]"
     >
+      <div className="relative h-40 sm:h-auto">
+        <PosterArt artwork={order.artwork} className="absolute inset-0 size-full" />
+      </div>
       <div className="flex min-w-0 flex-col justify-between gap-4 p-5 sm:p-6">
         <div>
           <h2 className="wrap-anywhere text-3xl">{order.eventName}</h2>
@@ -298,7 +302,7 @@ function Ticket({ order, seat, index }: { order: OrderDetails; seat: OrderSeat; 
           {order.buyerName && <span className="wrap-anywhere block font-bold">{order.buyerName}</span>}
         </p>
       </div>
-      <div className="flex items-center justify-center border-pit/40 border-t-2 border-dashed p-5 sm:border-t-0 sm:border-l-2 sm:p-6">
+      <div className="flex items-center justify-center border-ink/40 border-t-2 border-dashed p-5 sm:border-t-0 sm:border-l-2 sm:p-6">
         {seat.ticketCode && (
           <QRCodeSVG
             value={seat.ticketCode}
@@ -306,8 +310,8 @@ function Ticket({ order, seat, index }: { order: OrderDetails; seat: OrderSeat; 
             size={148}
             className="h-auto w-full max-w-40"
             level="M"
-            bgColor="#ffe6bf"
-            fgColor="#071d23"
+            bgColor="#fff1d6"
+            fgColor="#17112b"
           />
         )}
       </div>

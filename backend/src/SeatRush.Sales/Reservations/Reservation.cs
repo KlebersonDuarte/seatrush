@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using SeatRush.Sales.Orders;
 
 namespace SeatRush.Sales.Reservations;
@@ -33,12 +32,12 @@ public abstract record ReserveResult
 
 public sealed class ReservationOptions
 {
-    [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
     public TimeSpan HoldTime { get; init; } = TimeSpan.FromMinutes(5);
 
-    [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
     public TimeSpan PaymentTime { get; init; } = TimeSpan.FromMinutes(2);
 
-    [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
     public TimeSpan CleaningInterval { get; init; } = TimeSpan.FromSeconds(5);
+
+    public bool IsValid() => new[] { HoldTime, PaymentTime, CleaningInterval }
+        .All(time => time >= TimeSpan.FromSeconds(1) && time <= TimeSpan.FromHours(1));
 }

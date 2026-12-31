@@ -14,7 +14,7 @@ docker compose up --build --detach
 
 Open `http://localhost:4101`. There are three demonstration events, and running the command again renews their dates. The API answers at `http://localhost:4100`.
 
-The site is made with Next.js, Tailwind CSS and Motion. It shows the room as the artist sees it, from the stage, and lights the seats you choose.
+The site is made with Next.js, Tailwind CSS and Motion. The home page is the front of a theater, and every show has its own poster and colors. The map shows the room as the artist sees it, from the stage. You say how many people are going and choose exactly that number of seats.
 
 | Request | Purpose |
 |---|---|

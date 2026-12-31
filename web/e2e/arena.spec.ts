@@ -5,7 +5,7 @@ const ARENA = '0e000000-0000-4000-8000-0000000000aa';
 
 test('stays usable with ten thousand seats', async ({ page }) => {
   await openMap(page, ARENA);
-  await expect(page.getByText('10,000 of 10,000')).toBeVisible();
+  await expect(page.getByText('10,000 of 10,000 tickets left')).toBeVisible();
   const seats = page.locator('[data-seat]');
   expect(await seats.count()).toBeLessThan(3_000);
 

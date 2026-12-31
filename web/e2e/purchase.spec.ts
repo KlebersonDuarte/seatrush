@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { choose, findFreeSeats, openMap, reserve, reserveButton, seatOf } from './sale';
+import { askFor, choose, findFreeSeats, openMap, reserve, reserveButton, seatOf } from './sale';
 
 const pay = (page: Page) => page.getByRole('button', { name: /^Pay R\$/ });
 const nameField = (page: Page) => page.getByRole('textbox', { name: /Name on the tickets/ });
@@ -12,7 +12,8 @@ test.describe('on a small phone', () => {
     const [first, second] = seats;
     if (!first || !second) throw new Error('No seats');
     await openMap(page);
-    for (const seat of seats) await seatOf(page, seat).tap();
+    await askFor(page, 2);
+    await seatOf(page, first).tap();
     await page.getByLabel(`Price of Floor E${second.number}`).selectOption('half');
     await expect(page.getByText('R$360', { exact: true })).toBeVisible();
     await reserveButton(page).tap();
@@ -53,7 +54,7 @@ test('buys using only the keyboard', async ({ page, request }) => {
     return typeof name === 'string' ? label.startsWith(name) : name.test(label);
   };
 
-  await pressUntil('Tab', isFocused('Floor A'));
+  await pressUntil('Tab', isFocused('Floor A1,'));
   await pressUntil('ArrowUp', isFocused('Floor F'));
   await page.keyboard.press('Home');
   await pressUntil('ArrowRight', isFocused(`Floor F${seat.number},`));

@@ -13,7 +13,7 @@ public static class SalesSetup
     {
         services.AddOptions<ReservationOptions>()
             .BindConfiguration("Reservations")
-            .ValidateDataAnnotations()
+            .Validate(options => options.IsValid(), "Reservation times go from one second to one hour.")
             .ValidateOnStart();
         return services
             .AddSingleton(provider =>

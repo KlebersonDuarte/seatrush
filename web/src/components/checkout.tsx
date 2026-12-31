@@ -12,6 +12,7 @@ import { useCountdown, useReturn } from '@/lib/use-time';
 import { Fader } from './fader';
 import { MessagePage } from './message-page';
 import { type Message, Notice } from './notice';
+import { ShowBanner } from './show-banner';
 
 const RESERVATION_TIME = 300;
 
@@ -116,16 +117,17 @@ export function Checkout({ event }: { event: EventDetails }) {
   return (
     <form
       onSubmit={pay}
-      className="flex flex-col gap-x-12 gap-y-6 px-4 sm:px-8 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:grid-rows-[auto_1fr] lg:pt-6"
+      data-page-show={event.artwork}
+      className="mx-auto flex max-w-[96rem] flex-col gap-x-14 gap-y-7 px-4 sm:px-8 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:grid-rows-[auto_1fr] lg:pt-8"
     >
       <div className="sticky top-0 z-10 -mx-4 bg-house px-4 py-3 sm:-mx-8 sm:px-8 lg:static lg:col-start-2 lg:mx-0 lg:p-0">
         <Fader left={left} total={RESERVATION_TIME} label="The light goes out in" />
       </div>
       <div className="min-w-0 space-y-7 lg:col-start-1 lg:row-span-2 lg:row-start-1">
         <header>
-          <h1 className="title-big">Pay for your seats</h1>
-          <p className="mt-2 text-mist">
-            {event.name}, {formatMoment(event.startsAt)}
+          <h1 className="title-big sign">Pay for your seats</h1>
+          <p className="mt-3 max-w-[52ch] text-lg text-mist">
+            They are held for you while the lights are on. One light goes out every minute.
           </p>
         </header>
         <label className="block max-w-xl">
@@ -134,7 +136,7 @@ export function Checkout({ event }: { event: EventDetails }) {
           <span className="text-mist text-sm">This is a demonstration, so an invented name works.</span>
         </label>
         {hasDiscount && (
-          <label className="flex max-w-xl items-start gap-3 border-tungsten border-l-4 bg-pit p-4">
+          <label className="flex max-w-xl items-start gap-3 rounded-md bg-pit p-4">
             <input type="checkbox" required className="mt-1 size-5 shrink-0 accent-tungsten" />
             <span>
               I declare that the people in these seats have the right to the discount and will show the proof
@@ -151,7 +153,7 @@ export function Checkout({ event }: { event: EventDetails }) {
             {SCENARIOS.map(([value, name, result], index) => (
               <label
                 key={value}
-                className="flex cursor-pointer items-start gap-3 rounded-sm bg-velvet/20 p-3 transition-colors hover:bg-velvet/40 has-checked:bg-velvet/40 has-checked:outline-2 has-checked:outline-tungsten"
+                className="flex cursor-pointer items-start gap-3 rounded-md bg-velvet/25 p-4 transition-colors hover:bg-velvet/40 has-checked:bg-velvet/40 has-checked:outline-2 has-checked:outline-tungsten"
               >
                 <input
                   type="radio"
@@ -170,35 +172,44 @@ export function Checkout({ event }: { event: EventDetails }) {
         </fieldset>
       </div>
 
-      <aside
-        aria-label="Purchase"
-        className="min-w-0 space-y-6 rounded-lg lg:col-start-2 lg:self-start bg-velvet/20 p-5 sm:p-6"
-      >
-        <ul className="space-y-2">
-          {reservation.seats.map((seat) => (
-            <li key={seat.seatId} className="flex flex-wrap items-baseline justify-between gap-x-4">
-              <span className="font-bold font-display text-2xl">{seatName(seat)}</span>
-              <span className="text-mist">
-                {PRICE_NAMES[seat.priceType]}{' '}
-                <span className="text-haze">{formatMoney(seat.priceCents)}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-        <p className="flex flex-wrap items-baseline justify-between gap-x-4">
-          <span>Total</span>
-          <span className="font-black font-display text-4xl tabular-nums">
-            {formatMoney(reservation.totalCents)}
-          </span>
-        </p>
-        <Notice message={message} />
-        <div className="grid gap-3">
-          <button type="submit" className="button button-main" disabled={isPaying}>
-            {isPaying ? 'Sending the payment' : `Pay ${formatMoney(reservation.totalCents)}`}
-          </button>
-          <button type="button" className="button button-quiet" disabled={isPaying} onClick={release}>
-            Release seats and choose again
-          </button>
+      <aside aria-label="Purchase" className="receipt min-w-0 pb-8 lg:col-start-2 lg:self-start">
+        <ShowBanner artwork={event.artwork} className="min-h-40 rounded-t-[10px] p-5 text-haze sm:min-h-48">
+          <h2 className="wrap-anywhere sign text-[min(2.75rem,14vw)]">{event.name}</h2>
+          <p className="mt-2">{event.room}</p>
+          <p>{formatMoment(event.startsAt)}</p>
+        </ShowBanner>
+        <div className="space-y-5 p-5 sm:p-6">
+          <ul className="space-y-2">
+            {reservation.seats.map((seat) => (
+              <li key={seat.seatId} className="flex flex-wrap items-baseline justify-between gap-x-4">
+                <span className="font-bold font-display text-2xl">{seatName(seat)}</span>
+                <span>
+                  {PRICE_NAMES[seat.priceType]}{' '}
+                  <span className="font-bold tabular-nums">{formatMoney(seat.priceCents)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="flex flex-wrap items-baseline justify-between gap-x-4 border-ink/40 border-t-2 border-dashed pt-4">
+            <span className="font-bold">Total</span>
+            <span className="font-black font-display text-4xl tabular-nums">
+              {formatMoney(reservation.totalCents)}
+            </span>
+          </p>
+          <Notice message={message} />
+          <div className="grid gap-3">
+            <button type="submit" className="button button-ink min-h-13 text-lg" disabled={isPaying}>
+              {isPaying ? 'Sending the payment' : `Pay ${formatMoney(reservation.totalCents)}`}
+            </button>
+            <button
+              type="button"
+              className="button border-2 border-ink/50 hover:border-ink"
+              disabled={isPaying}
+              onClick={release}
+            >
+              Release seats and choose again
+            </button>
+          </div>
         </div>
       </aside>
     </form>

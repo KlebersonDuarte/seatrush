@@ -1,5 +1,6 @@
 export type SaleStatus = 'scheduled' | 'on_sale' | 'closed';
 export type SeatStatus = 'available' | 'held' | 'sold';
+export type Artwork = 'beams' | 'signal' | 'moons' | 'ghostlight';
 export type PriceType = 'full' | 'half' | 'senior';
 export type OrderStatus = 'reserved' | 'paying' | 'paid' | 'released' | 'expired' | 'cancelled';
 export type PaymentStatus = 'requested' | 'approved' | 'declined' | 'not_sent' | 'refunding' | 'refunded';
@@ -8,6 +9,7 @@ export type PaymentScenario = 'approve' | 'decline' | 'repeat' | 'late' | 'silen
 export interface EventSummary {
   id: string;
   name: string;
+  artwork: Artwork;
   room: string;
   city: string;
   salesOpenAt: string;
@@ -28,6 +30,7 @@ export interface PriceArea {
 export interface EventDetails {
   id: string;
   name: string;
+  artwork: Artwork;
   room: string;
   city: string;
   salesOpenAt: string;
@@ -83,6 +86,7 @@ export interface OrderDetails {
   id: string;
   eventId: string;
   eventName: string;
+  artwork: Artwork;
   room: string;
   city: string;
   startsAt: string;
@@ -101,6 +105,7 @@ export interface OrderSummary {
   id: string;
   eventId: string;
   eventName: string;
+  artwork: Artwork;
   startsAt: string;
   status: OrderStatus;
   totalCents: number;

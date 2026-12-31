@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import {
+  askFor,
   choose,
   findFreeSeats,
   ON_SALE,
@@ -50,6 +51,9 @@ test('removes a chosen seat that someone else took and keeps the others', async 
   const other = await OtherBuyer.enter(request);
   await other.take([taken]);
   await expect(page.getByText(`Someone was faster and took Floor H${taken.number}.`)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choose 1 more' })).toBeDisabled();
+  for (const seat of kept) await expect(seatOf(page, seat)).toHaveAttribute('data-state', 'mine');
+  await askFor(page, kept.length);
   await expect(reserveButton(page)).toHaveText(`Reserve ${kept.length} seats`);
   await other.release();
 });
@@ -67,6 +71,7 @@ test('works without the live channel and says so', async ({ page, request }) => 
   await other.take([taken]);
   await reserveButton(page).click();
   await expect(page.getByText(`Someone was faster and took Floor I${taken.number}.`)).toBeVisible();
+  await askFor(page, 1);
   await expect(reserveButton(page)).toHaveText('Reserve 1 seat');
   await other.release();
 });
@@ -92,29 +97,54 @@ test('recovers the whole map after the connection drops', async ({ page, request
   await expect(seatOf(page, seat)).toHaveAttribute('data-state', 'free');
 });
 
-test('refuses the seventh seat and explains taken ones', async ({ page, request }) => {
-  const seats = await findFreeSeats(request, 'Floor', 'K', 8);
-  const [taken, seventh, ...six] = seats;
-  if (!taken || !seventh) throw new Error('No seats');
+test('never holds more seats than the number of people', async ({ page, request }) => {
+  const mine = page.locator('[data-state="mine"]');
+  const [first] = await findFreeSeats(request, 'Floor', 'K', 6);
+  const [elsewhere] = await findFreeSeats(request, 'Floor', 'L', 2);
+  if (!first || !elsewhere) throw new Error('No seats');
+  await openMap(page);
+  await expect(page.getByRole('button', { name: 'Choose 1 seat' })).toBeDisabled();
+
+  await seatOf(page, first).click();
+  await expect(mine).toHaveCount(1);
+  await seatOf(page, elsewhere).click();
+  await expect(mine).toHaveCount(1);
+  await expect(seatOf(page, elsewhere)).toHaveAttribute('data-state', 'mine');
+
+  await askFor(page, 6);
+  await seatOf(page, first).click();
+  await expect(reserveButton(page)).toHaveText('Reserve 6 seats');
+  await expect(mine).toHaveCount(6);
+  await askFor(page, 2);
+  await expect(mine).toHaveCount(2);
+  await seatOf(page, first).click();
+  await expect(mine).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Choose 1 more' })).toBeDisabled();
+  await seatOf(page, elsewhere).click();
+  await expect(mine).toHaveCount(2);
+  await expect(reserveButton(page)).toHaveText('Reserve 2 seats');
+});
+
+test('explains a seat that someone else is choosing', async ({ page, request }) => {
+  const [taken] = await findFreeSeats(request, 'Floor', 'L', 1);
+  if (!taken) throw new Error('No seats');
   const other = await OtherBuyer.enter(request);
   await other.take([taken]);
   await openMap(page);
   await seatOf(page, taken).click({ force: true });
   await expect(page.getByText('still deciding')).toBeVisible();
-  await choose(page, six);
-  await seatOf(page, seventh).click();
-  await expect(page.getByText('Each purchase has up to 6 seats')).toBeVisible();
-  await expect(reserveButton(page)).toHaveText('Reserve 6 seats');
+  await expect(page.locator('[data-state="mine"]')).toHaveCount(0);
   await other.release();
 });
 
 test('finds the best seats together', async ({ page }) => {
   await openMap(page);
-  await page.getByRole('combobox', { name: 'Seats' }).selectOption('4');
-  await page.getByRole('combobox', { name: 'Area' }).selectOption('Balcony');
-  await page.getByRole('button', { name: 'Find' }).click();
-  await expect(page.getByText(/Best seats found: Balcony/)).toBeVisible();
+  await askFor(page, 4);
+  await page.getByRole('combobox', { name: 'Where in the room' }).selectOption('Balcony');
+  await page.getByRole('button', { name: 'Find the best 4 seats' }).click();
+  await expect(page.getByText(/Best seats found: Balcony/)).toBeAttached();
   await expect(page.locator('[data-state="mine"]')).toHaveCount(4);
+  await expect(reserveButton(page)).toHaveText('Reserve 4 seats');
 });
 
 test('explains problems from the box office without losing the choices', async ({ page, request }) => {

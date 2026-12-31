@@ -12,7 +12,7 @@ public sealed class OrderStore(NpgsqlDataSource database)
     {
         await using var connection = await database.OpenConnectionAsync(cancellation);
         return await connection.QueryAsync<OrderSummary>(new CommandDefinition("""
-            SELECT o.id AS Id, e.id AS EventId, e.name AS EventName, e.starts_at AS StartsAt, o.status AS Status,
+            SELECT o.id AS Id, e.id AS EventId, e.name AS EventName, e.artwork AS Artwork, e.starts_at AS StartsAt, o.status AS Status,
                    o.total_cents AS TotalCents,
                    (SELECT count(*) FROM order_seats WHERE order_id = o.id)::int AS Seats
             FROM orders o JOIN events e ON e.id = o.event_id
@@ -25,7 +25,7 @@ public sealed class OrderStore(NpgsqlDataSource database)
     {
         await using var connection = await database.OpenConnectionAsync(cancellation);
         var order = await connection.QuerySingleOrDefaultAsync<OrderDetails>(new CommandDefinition("""
-            SELECT o.id AS Id, e.id AS EventId, e.name AS EventName, r.name AS Room, r.city AS City,
+            SELECT o.id AS Id, e.id AS EventId, e.name AS EventName, e.artwork AS Artwork, r.name AS Room, r.city AS City,
                    e.starts_at AS StartsAt, o.status AS Status, o.buyer_name AS BuyerName,
                    o.total_cents AS TotalCents, o.expires_at AS ExpiresAt,
                    greatest(0, ceil(extract(epoch FROM o.expires_at - statement_timestamp())))::int AS SecondsLeft,
