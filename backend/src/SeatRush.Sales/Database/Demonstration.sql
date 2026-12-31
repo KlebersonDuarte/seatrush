@@ -14,13 +14,18 @@ FROM (VALUES
     generate_series(1, layout.seats_per_row) AS number
 ON CONFLICT (room_id, area, row_label, number) DO NOTHING;
 
-INSERT INTO events (id, room_id, name, sales_open_at, starts_at) VALUES
+INSERT INTO events (id, room_id, name, sales_open_at, starts_at)
+SELECT show.id::uuid, show.room_id::uuid, show.name,
+       now() + show.opens_in::interval,
+       (date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') + show.starts::interval) AT TIME ZONE 'America/Sao_Paulo'
+FROM (VALUES
     ('0e000000-0000-4000-8000-000000000001', '0a000000-0000-4000-8000-000000000001',
-     'Midnight Signal', now() - interval '1 day', now() + interval '30 days'),
+     'Midnight Signal', '-1 day', '30 days 21 hours'),
     ('0e000000-0000-4000-8000-000000000002', '0a000000-0000-4000-8000-000000000001',
-     'Paper Moons Orchestra', now() + interval '7 days', now() + interval '45 days'),
+     'Paper Moons Orchestra', '7 days', '45 days 20 hours'),
     ('0e000000-0000-4000-8000-000000000003', '0a000000-0000-4000-8000-000000000002',
-     'The Last Rehearsal', now() - interval '20 days', now() + interval '1 day')
+     'The Last Rehearsal', '-20 days', '1 day 19 hours')
+) AS show (id, room_id, name, opens_in, starts)
 ON CONFLICT (id) DO UPDATE SET sales_open_at = excluded.sales_open_at, starts_at = excluded.starts_at;
 
 INSERT INTO price_areas (event_id, area, full_price_cents) VALUES

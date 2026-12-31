@@ -13,7 +13,7 @@ public sealed record OrderSummary(
 
 public sealed record OrderDetails(
     Guid Id, Guid EventId, string EventName, string Room, string City, DateTime StartsAt, OrderStatus Status,
-    string? BuyerName, int TotalCents, DateTime ExpiresAt, DateTime? PaidAt, DateTime? CancelUntil,
+    string? BuyerName, int TotalCents, DateTime ExpiresAt, int SecondsLeft, DateTime? PaidAt, DateTime? CancelUntil,
     Guid AccessCode, PaymentStatus? PaymentStatus)
 {
     public IReadOnlyList<OrderSeat> Seats { get; init; } = [];

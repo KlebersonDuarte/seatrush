@@ -1,6 +1,8 @@
+using Microsoft.AspNetCore.Http.Connections;
 using SeatRush.Api;
 using SeatRush.Api.Database;
 using SeatRush.Api.Events;
+using SeatRush.Api.Live;
 using SeatRush.Api.Orders;
 using SeatRush.Api.Reservations;
 using SeatRush.Messages;
@@ -32,6 +34,13 @@ builder.Services.ConfigureHttpJsonOptions(json =>
     json.SerializerOptions.RespectRequiredConstructorParameters = true;
     json.SerializerOptions.Converters.Add(new StrictEnumConverter());
 });
+builder.Services.AddSingleton<LiveRooms>();
+builder.Services.AddSignalR(hub =>
+    {
+        hub.MaximumReceiveMessageSize = 1024;
+        hub.KeepAliveInterval = TimeSpan.FromSeconds(5);
+    })
+    .AddJsonProtocol(json => json.PayloadSerializerOptions.Converters.Add(new StrictEnumConverter()));
 builder.Services.AddHealthChecks().AddCheck<DatabaseCheck>("database", tags: ["ready"]);
 
 var app = builder.Build();
@@ -44,6 +53,7 @@ var api = app.MapGroup("/api/v1");
 api.MapEvents();
 api.MapReservations();
 api.MapOrders();
+app.MapHub<RoomHub>("/live/rooms", hub => hub.Transports = HttpTransportType.WebSockets);
 
 app.Run();
 

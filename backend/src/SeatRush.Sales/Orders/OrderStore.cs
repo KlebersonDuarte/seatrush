@@ -27,7 +27,9 @@ public sealed class OrderStore(NpgsqlDataSource database)
         var order = await connection.QuerySingleOrDefaultAsync<OrderDetails>(new CommandDefinition("""
             SELECT o.id AS Id, e.id AS EventId, e.name AS EventName, r.name AS Room, r.city AS City,
                    e.starts_at AS StartsAt, o.status AS Status, o.buyer_name AS BuyerName,
-                   o.total_cents AS TotalCents, o.expires_at AS ExpiresAt, o.paid_at AS PaidAt,
+                   o.total_cents AS TotalCents, o.expires_at AS ExpiresAt,
+                   greatest(0, ceil(extract(epoch FROM o.expires_at - statement_timestamp())))::int AS SecondsLeft,
+                   o.paid_at AS PaidAt,
                    CASE WHEN o.status = 'paid' THEN cancellation_deadline(o.paid_at, e.starts_at) END AS CancelUntil,
                    o.access_code AS AccessCode,
                    (SELECT replace(status, '_', '') FROM payments WHERE order_id = o.id ORDER BY id DESC LIMIT 1)

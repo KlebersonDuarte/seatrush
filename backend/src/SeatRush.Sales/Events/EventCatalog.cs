@@ -9,11 +9,12 @@ public enum SeatStatus { Available, Held, Sold }
 
 public sealed record EventSummary(
     Guid Id, string Name, string Room, string City, DateTime SalesOpenAt, DateTime StartsAt, SaleStatus Status,
-    int LowestPriceCents, int HighestPriceCents, int TicketsLeft);
+    int LowestPriceCents, int HighestPriceCents, int TotalTickets, int TicketsLeft);
 
 public sealed record EventDetails(
     Guid Id, string Name, string Room, string City, DateTime SalesOpenAt, DateTime StartsAt, SaleStatus Status,
-    int TotalTickets, int TicketsLeft, int HalfPriceTickets, int HalfPriceTicketsLeft, DateTime HalfPriceReservedUntil)
+    int TotalTickets, int TicketsLeft, int HalfPriceTickets, int HalfPriceTicketsLeft, DateTime HalfPriceReservedUntil,
+    DateTime Now)
 {
     public IReadOnlyList<PriceArea> Areas { get; init; } = [];
 }
@@ -21,6 +22,11 @@ public sealed record EventDetails(
 public sealed record PriceArea(string Area, int FullPriceCents, int HalfPriceCents);
 
 public sealed record MapSeat(Guid Id, string Area, string Row, int Number, SeatStatus Status);
+
+public sealed record SeatChange(Guid Id, SeatStatus Status);
+
+public sealed record RoomState(
+    IReadOnlyDictionary<Guid, SeatStatus> Taken, int TicketsLeft, int HalfPriceTicketsLeft);
 
 public sealed class EventCatalog(NpgsqlDataSource database)
 {
@@ -37,7 +43,7 @@ public sealed class EventCatalog(NpgsqlDataSource database)
             SELECT e.id AS Id, e.name AS Name, r.name AS Room, r.city AS City,
                    e.sales_open_at AS SalesOpenAt, e.starts_at AS StartsAt, {Status} AS Status,
                    min(p.full_price_cents) / 2 AS LowestPriceCents, max(p.full_price_cents) AS HighestPriceCents,
-                   c.public_total - c.half_taken - c.general_taken AS TicketsLeft
+                   c.public_total AS TotalTickets, c.public_total - c.half_taken - c.general_taken AS TicketsLeft
             FROM events e
             JOIN rooms r ON r.id = e.room_id
             JOIN price_areas p ON p.event_id = e.id
@@ -58,7 +64,8 @@ public sealed class EventCatalog(NpgsqlDataSource database)
                    c.half_reserved AS HalfPriceTickets,
                    least(c.half_reserved - c.half_taken, c.public_total - c.half_taken - c.general_taken)
                        AS HalfPriceTicketsLeft,
-                   e.starts_at - interval '48 hours' AS HalfPriceReservedUntil
+                   e.starts_at - interval '48 hours' AS HalfPriceReservedUntil,
+                   statement_timestamp() AS Now
             FROM events e
             JOIN rooms r ON r.id = e.room_id
             JOIN event_counters c ON c.event_id = e.id
@@ -91,5 +98,21 @@ public sealed class EventCatalog(NpgsqlDataSource database)
             ORDER BY s.area, length(s.row_label), s.row_label, s.number
             """, new { eventId }, cancellationToken: cancellation));
         return seats.AsList();
+    }
+
+    public async Task<RoomState?> ReadRoomAsync(Guid eventId, CancellationToken cancellation)
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellation);
+        await using var results = await connection.QueryMultipleAsync(new CommandDefinition("""
+            SELECT public_total - half_taken - general_taken,
+                   least(half_reserved - half_taken, public_total - half_taken - general_taken)
+            FROM event_counters WHERE event_id = @eventId;
+            SELECT seat_id AS Id, CASE status WHEN 'sold' THEN 'Sold' ELSE 'Held' END AS Status
+            FROM seat_allocations
+            WHERE event_id = @eventId AND (status = 'sold' OR expires_at > statement_timestamp())
+            """, new { eventId }, cancellationToken: cancellation));
+        if (await results.ReadSingleOrDefaultAsync<(int Tickets, int HalfPrice)?>() is not { } left) return null;
+        var taken = await results.ReadAsync<SeatChange>();
+        return new(taken.ToDictionary(seat => seat.Id, seat => seat.Status), left.Tickets, left.HalfPrice);
     }
 }
