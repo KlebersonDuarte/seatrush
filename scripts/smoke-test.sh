@@ -55,6 +55,11 @@ wait_for_payment() {
   expect "payment $2" "$2" "$(payment_state "$1")"
 }
 
+go_in() {
+  expect "$1 buyer in line" 200 "$(status -b "$work/$1" -X POST "$event/line")"
+  expect "$1 buyer inside" 200 "$(status -b "$work/$1" -c "$work/$1" -X POST "$event/line/entry")"
+}
+
 wait_until_ready
 status "$event/seats" > /dev/null
 seat=$(grep -o '"id":"[^"]*","area":"[^"]*","row":"[^"]*","number":[0-9]*,"status":"available"' "$work/body" \
@@ -64,6 +69,9 @@ grep -q 'Midnight Signal' "$work/body" || { echo "FAILED: the home page has no e
 expect "site forwards to the API" 200 "$(status "$site/api/v1/events")"
 expect "first buyer session" 204 "$(status -c "$work/first" -X POST "$api/api/v1/buyer-session")"
 expect "second buyer session" 204 "$(status -c "$work/second" -X POST "$api/api/v1/buyer-session")"
+expect "seat refused without going through the line" 403 "$(reserve first)"
+go_in first
+go_in second
 expect "seat reserved" 201 "$(reserve first)"
 expect "same request repeated" 200 "$(reserve first)"
 expect "seat refused to another buyer" 409 "$(reserve second)"
@@ -76,7 +84,16 @@ wait_until_ready
 expect "reservation kept after the outage" 200 "$(status -b "$work/first" "$event/reservation")"
 
 expect "reservation released" 204 "$(status -b "$work/first" -X DELETE "$event/reservation")"
-expect "seat free for the other buyer" 201 "$(reserve second)"
+
+docker compose stop redis > /dev/null 2>&1
+expect "nobody new enters without Redis" 503 "$(status -b "$work/first" -X POST "$event/line")"
+expect "whoever is inside continues without Redis" 201 "$(reserve second)"
+docker compose start redis > /dev/null 2>&1
+for _ in $(seq 1 30); do
+  [ "$(status -b "$work/first" "$event/line")" = 200 ] && break
+  sleep 1
+done
+expect "place kept after Redis returns" inside "$(grep -o '"phase":"[^"]*"' "$work/body" | cut -d'"' -f4)"
 
 key=10000000-0000-4000-8000-000000000001
 expect "payment started" 202 "$(pay second $key repeat)"
@@ -87,6 +104,7 @@ expect "sold seat refused to another buyer" 409 "$(reserve first)"
 expect "order cancelled" 202 "$(status -b "$work/second" -X POST "$order/cancellation")"
 wait_for_payment second refunded
 
+expect "place given away after the payment" 403 "$(reserve second)"
 expect "seat reserved again" 201 "$(reserve first)"
 docker compose stop rabbitmq > /dev/null 2>&1
 expect "payment accepted without RabbitMQ" 202 "$(pay first $key approve)"

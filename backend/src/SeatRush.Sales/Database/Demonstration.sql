@@ -14,26 +14,30 @@ FROM (VALUES
     generate_series(1, layout.seats_per_row) AS number
 ON CONFLICT (room_id, area, row_label, number) DO NOTHING;
 
-INSERT INTO events (id, room_id, name, artwork, sales_open_at, starts_at)
-SELECT show.id::uuid, show.room_id::uuid, show.name, show.artwork,
+INSERT INTO events (id, room_id, name, artwork, admission_limit, sales_open_at, starts_at)
+SELECT show.id::uuid, show.room_id::uuid, show.name, show.artwork, show.admission_limit,
        now() + show.opens_in::interval,
        (date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') + show.starts::interval) AT TIME ZONE 'America/Sao_Paulo'
 FROM (VALUES
     ('0e000000-0000-4000-8000-000000000001', '0a000000-0000-4000-8000-000000000001',
-     'Midnight Signal', 'signal', '-1 day', '30 days 21 hours'),
+     'Midnight Signal', 'signal', 50, '-1 day', '30 days 21 hours'),
     ('0e000000-0000-4000-8000-000000000002', '0a000000-0000-4000-8000-000000000001',
-     'Paper Moons Orchestra', 'moons', '7 days', '45 days 20 hours'),
+     'Paper Moons Orchestra', 'moons', 50, '7 days', '45 days 20 hours'),
     ('0e000000-0000-4000-8000-000000000003', '0a000000-0000-4000-8000-000000000002',
-     'The Last Rehearsal', 'ghostlight', '-20 days', '1 day 19 hours')
-) AS show (id, room_id, name, artwork, opens_in, starts)
-ON CONFLICT (id) DO UPDATE SET artwork = excluded.artwork, sales_open_at = excluded.sales_open_at, starts_at = excluded.starts_at;
+     'The Last Rehearsal', 'ghostlight', NULL, '-20 days', '1 day 19 hours'),
+    ('0e000000-0000-4000-8000-000000000004', '0a000000-0000-4000-8000-000000000002',
+     'Doors at Nine', 'beams', 3, '3 minutes', '20 days 21 hours')
+) AS show (id, room_id, name, artwork, admission_limit, opens_in, starts)
+ON CONFLICT (id) DO UPDATE SET artwork = excluded.artwork,
+    admission_limit = excluded.admission_limit, sales_open_at = excluded.sales_open_at, starts_at = excluded.starts_at;
 
 INSERT INTO price_areas (event_id, area, full_price_cents) VALUES
     ('0e000000-0000-4000-8000-000000000001', 'Floor', 24000),
     ('0e000000-0000-4000-8000-000000000001', 'Balcony', 15000),
     ('0e000000-0000-4000-8000-000000000002', 'Floor', 18000),
     ('0e000000-0000-4000-8000-000000000002', 'Balcony', 9000),
-    ('0e000000-0000-4000-8000-000000000003', 'Floor', 6000)
+    ('0e000000-0000-4000-8000-000000000003', 'Floor', 6000),
+    ('0e000000-0000-4000-8000-000000000004', 'Floor', 8000)
 ON CONFLICT (event_id, area) DO NOTHING;
 
 SELECT create_event_counters(id) FROM events;
