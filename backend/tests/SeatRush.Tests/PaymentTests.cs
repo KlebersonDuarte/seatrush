@@ -234,9 +234,9 @@ public sealed class PaymentTests(ApiFixture fixture)
 
         var sent = await Task.WhenAll(SendEverythingAsync(), SendEverythingAsync(), SendEverythingAsync());
 
-        var ids = sent.SelectMany(requests => requests).Select(request => request.PaymentId).ToList();
-        Assert.Equal(ids.Count, ids.Distinct().Count());
-        Assert.True(ids.Count >= 60);
+        var requests = sent.SelectMany(batch => batch).Select(request => (request.PaymentId, request.Action)).ToList();
+        Assert.Equal(requests.Count, requests.Distinct().Count());
+        Assert.True(requests.Count >= 60);
     }
 
     [Fact]

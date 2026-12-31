@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using RabbitMQ.Client;
 using SeatRush.Messages;
@@ -32,12 +33,14 @@ public sealed class LiveSystem : ITestSystem, IAsyncDisposable
 
     public WebApplicationFactory<Program> Api { get; }
 
-    public static async Task<LiveSystem> StartAsync(ApiFixture fixture, string holdTime = "00:05:00")
+    public static async Task<LiveSystem> StartAsync(
+        ApiFixture fixture, string holdTime = "00:05:00", bool programs = true)
     {
         var name = $"live_{Guid.NewGuid():N}";
         var broker = fixture.CreateBrokerAsync(name);
         DatabaseSetup.Migrate(await fixture.CreateDatabaseAsync(name));
         var system = new LiveSystem(fixture, name, await broker, holdTime);
+        if (!programs) return system;
         await system.StartWorkerAsync();
         await system.StartSimulatorAsync();
         return system;
@@ -52,6 +55,10 @@ public sealed class LiveSystem : ITestSystem, IAsyncDisposable
 
     public async Task<IConnection> ConnectAsync() =>
         await new ConnectionFactory { Uri = new(broker) }.CreateConnectionAsync();
+
+    public MessageBroker CreateMessageBroker() => new(
+        new ConfigurationBuilder().AddInMemoryCollection([new("ConnectionStrings:RabbitMq", broker)]).Build(),
+        NullLogger<MessageBroker>.Instance);
 
     public async Task StopDatabaseAsync()
     {

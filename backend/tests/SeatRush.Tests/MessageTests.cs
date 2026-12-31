@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Microsoft.Extensions.Hosting;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Exceptions;
 using SeatRush.Messages;
 
 namespace SeatRush.Tests;
@@ -107,6 +108,32 @@ public sealed class MessageTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task A_message_that_always_fails_is_set_aside_after_a_few_attempts()
+    {
+        await using var system = await LiveSystem.StartAsync(fixture, programs: false);
+        var broker = system.CreateMessageBroker();
+        using var stopping = new CancellationTokenSource();
+        var attempts = 0;
+        var receiving = broker.KeepConnectedAsync(async (channel, connected) =>
+        {
+            await channel.SendAsync(
+                Queues.PaymentAnswers, new PaymentAnswer(Guid.NewGuid(), PaymentOutcome.Approved), connected);
+            await channel.ReceiveAsync<PaymentAnswer>(Queues.PaymentAnswers, (_, _) =>
+            {
+                Interlocked.Increment(ref attempts);
+                throw new InvalidOperationException();
+            }, connected);
+        }, stopping.Token);
+
+        for (var wait = 0; wait < 100 && await CountRefusedAsync(system) == 0; wait++) await Task.Delay(100);
+
+        Assert.Equal(1u, await CountRefusedAsync(system));
+        Assert.InRange(attempts, 2, 10);
+        await stopping.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => receiving);
+    }
+
+    [Fact]
     public async Task A_crowd_reaches_final_states_while_programs_restart()
     {
         await using var system = await LiveSystem.StartAsync(fixture, holdTime: "00:00:08");
@@ -137,6 +164,13 @@ public sealed class MessageTests(ApiFixture fixture)
     {
         await using var connection = await system.ConnectAsync();
         await using var channel = await connection.CreateChannelAsync();
-        return await channel.MessageCountAsync(Queues.Refused(Queues.PaymentAnswers));
+        try
+        {
+            return await channel.MessageCountAsync(Queues.Refused(Queues.PaymentAnswers));
+        }
+        catch (OperationInterruptedException)
+        {
+            return 0;
+        }
     }
 }
