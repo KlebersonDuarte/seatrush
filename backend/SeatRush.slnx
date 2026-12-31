@@ -1,4 +1,8 @@
 <Solution>
   <Project Path="src/SeatRush.Api/SeatRush.Api.csproj" />
-  <Project Path="tests/SeatRush.Api.Tests/SeatRush.Api.Tests.csproj" />
+  <Project Path="src/SeatRush.Messages/SeatRush.Messages.csproj" />
+  <Project Path="src/SeatRush.Payments/SeatRush.Payments.csproj" />
+  <Project Path="src/SeatRush.Sales/SeatRush.Sales.csproj" />
+  <Project Path="src/SeatRush.Worker/SeatRush.Worker.csproj" />
+  <Project Path="tests/SeatRush.Tests/SeatRush.Tests.csproj" />
 </Solution>

@@ -3,14 +3,17 @@
   "dependencies": {
     "net10.0": {
       "Dapper": {
-        "type": "Direct",
-        "requested": "[2.1.100, )",
+        "type": "Transitive",
         "resolved": "2.1.100",
         "contentHash": "zKwgGfxkDIVLGU2WIsl57DwTgj17+fa5v0u2eiVMxU92GXN2fRIn2M8QMGtyGFrPSbVOYKgGFxAxEFL6CB9tTw=="
       },
+      "dbup-core": {
+        "type": "Transitive",
+        "resolved": "6.1.1",
+        "contentHash": "kgpuyJVEFJHoIj/slnc994Go88aoeZqNDfGHDBr4sh7CsEWwJhOTCt/FJqO4ziUImL5L0NEY0kxxOiNgPKI2Fw=="
+      },
       "dbup-postgresql": {
-        "type": "Direct",
-        "requested": "[7.0.1, )",
+        "type": "Transitive",
         "resolved": "7.0.1",
         "contentHash": "mRnmENWWPuuMZ538gOd1mZnzucx6FQk0anmw3EABjGfcbp24FDb9QdGepYrDiaM8K9s5/gd49+5cmBOlniH/lg==",
         "dependencies": {
@@ -19,15 +22,29 @@
         }
       },
       "Npgsql": {
-        "type": "Direct",
-        "requested": "[10.0.4, )",
+        "type": "Transitive",
         "resolved": "10.0.4",
         "contentHash": "m2VCpcU9MKD8lLxTn+YaNIRWd+Gz3y/9wIaM+2ifDF24xZ2Kvvjx4CDB2BIgobr1Gj6a/gsdmfz1sQ+kmd7liw=="
       },
-      "dbup-core": {
+      "RabbitMQ.Client": {
         "type": "Transitive",
-        "resolved": "6.1.1",
-        "contentHash": "kgpuyJVEFJHoIj/slnc994Go88aoeZqNDfGHDBr4sh7CsEWwJhOTCt/FJqO4ziUImL5L0NEY0kxxOiNgPKI2Fw=="
+        "resolved": "7.3.1",
+        "contentHash": "7T1rw7ufRTmQlnGMDDo94P9FkHuGID3h8M5s/slOgRQPc0XMnh5fSxl/epAwT31fFJ2G5wFCD+1P8KkhWQO2FA=="
+      },
+      "seatrush.messages": {
+        "type": "Project",
+        "dependencies": {
+          "RabbitMQ.Client": "[7.3.1, )"
+        }
+      },
+      "seatrush.sales": {
+        "type": "Project",
+        "dependencies": {
+          "Dapper": "[2.1.100, )",
+          "Npgsql": "[10.0.4, )",
+          "SeatRush.Messages": "[1.0.0, )",
+          "dbup-postgresql": "[7.0.1, )"
+        }
       }
     }
   }

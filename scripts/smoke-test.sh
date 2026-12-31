@@ -32,6 +32,28 @@ reserve() {
     -d "{\"seats\":[{\"seatId\":\"$seat\",\"priceType\":\"half\"}]}" "$event/reservation"
 }
 
+pay() {
+  status -b "$work/$1" -H 'Content-Type: application/json' -H "Idempotency-Key: $2" \
+    -d "{\"buyerName\":\"Ana Teste\",\"scenario\":\"$3\"}" "$event/reservation/payment"
+}
+
+remember_order() {
+  order=$api/api/v1/orders/$(cut -d'"' -f4 "$work/body")
+}
+
+payment_state() {
+  status -b "$work/$1" "$order" > /dev/null
+  grep -o '"paymentStatus":"[^"]*"' "$work/body" | cut -d'"' -f4
+}
+
+wait_for_payment() {
+  for _ in $(seq 1 60); do
+    [ "$(payment_state "$1")" = "$2" ] && break
+    sleep 1
+  done
+  expect "payment $2" "$2" "$(payment_state "$1")"
+}
+
 wait_until_ready
 status "$event/seats" > /dev/null
 seat=$(grep -o '"id":"[^"]*","area":"[^"]*","row":"[^"]*","number":[0-9]*,"status":"available"' "$work/body" \
@@ -51,4 +73,24 @@ expect "reservation kept after the outage" 200 "$(status -b "$work/first" "$even
 
 expect "reservation released" 204 "$(status -b "$work/first" -X DELETE "$event/reservation")"
 expect "seat free for the other buyer" 201 "$(reserve second)"
-expect "cleanup" 204 "$(status -b "$work/second" -X DELETE "$event/reservation")"
+
+key=10000000-0000-4000-8000-000000000001
+expect "payment started" 202 "$(pay second $key repeat)"
+remember_order
+expect "same payment repeated" 202 "$(pay second $key repeat)"
+wait_for_payment second approved
+expect "sold seat refused to another buyer" 409 "$(reserve first)"
+expect "order cancelled" 202 "$(status -b "$work/second" -X POST "$order/cancellation")"
+wait_for_payment second refunded
+
+expect "seat reserved again" 201 "$(reserve first)"
+docker compose stop rabbitmq > /dev/null 2>&1
+expect "payment accepted without RabbitMQ" 202 "$(pay first $key approve)"
+remember_order
+expect "payment waiting" requested "$(payment_state first)"
+docker compose stop postgres > /dev/null 2>&1
+docker compose start rabbitmq postgres > /dev/null 2>&1
+wait_until_ready
+wait_for_payment first approved
+expect "cleanup" 202 "$(status -b "$work/first" -X POST "$order/cancellation")"
+wait_for_payment first refunded
