@@ -32,16 +32,19 @@ public sealed record TestOrder(ITestSystem System, HttpClient Buyer, Guid Id, Gu
         return (order.GetProperty("status").GetString()!, order.GetProperty("paymentStatus").GetString()!);
     }
 
-    public async Task WaitForAsync(string order, string payment)
+    public Task WaitForAsync(string order, string payment) => WaitForAnyAsync((order, payment));
+
+    public async Task<(string Order, string Payment)> WaitForAnyAsync(params (string, string)[] expected)
     {
         var waiting = Stopwatch.StartNew();
         var state = await StateAsync();
-        while (state != (order, payment) && waiting.Elapsed < TimeSpan.FromSeconds(40))
+        while (!expected.Contains(state) && waiting.Elapsed < TimeSpan.FromSeconds(40))
         {
             await Task.Delay(100);
             state = await StateAsync();
         }
-        Assert.Equal((order, payment), state);
+        Assert.Contains(state, expected);
+        return state;
     }
 
     public async Task<int> CountAsync(string table)

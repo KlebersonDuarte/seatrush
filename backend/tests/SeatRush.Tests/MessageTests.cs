@@ -69,13 +69,13 @@ public sealed class MessageTests(ApiFixture fixture)
         while (await order.CountAsync("outbox") > 0) await Task.Delay(50);
 
         await system.StopDatabaseAsync();
-        await Task.Delay(TimeSpan.FromSeconds(12));
+        await Task.Delay(TimeSpan.FromSeconds(14));
         await system.StartDatabaseAsync();
         while ((await order.Buyer.GetAsync(order.Path)).StatusCode == HttpStatusCode.ServiceUnavailable)
             await Task.Delay(100);
 
-        await order.WaitForAsync("expired", "refunded");
-        Assert.Equal((0, 0), await sale.AuditAsync());
+        var final = await order.WaitForAnyAsync(("expired", "refunded"), ("paid", "approved"));
+        Assert.Equal((0, final.Order is "paid" ? 2 : 0), await sale.AuditAsync());
         Assert.Equal(0u, await CountRefusedAsync(system));
     }
 

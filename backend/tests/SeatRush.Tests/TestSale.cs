@@ -77,7 +77,10 @@ public sealed record TestSale(ITestSystem System, Guid EventId, IReadOnlyList<Gu
     public async Task CleanAsync()
     {
         var store = System.Service<ReservationStore>();
-        foreach (var order in await store.FindOverdueAsync(default)) await store.ExpireAsync(order, default);
+        await using var database = await System.Owner.OpenConnectionAsync();
+        var own = await database.QueryAsync<Guid>("SELECT id FROM orders WHERE event_id = @EventId", new { EventId });
+        foreach (var order in (await store.FindOverdueAsync(default)).Intersect(own))
+            await store.ExpireAsync(order, default);
     }
 
     public async Task<(int Half, int General)> AuditAsync()

@@ -5,7 +5,7 @@ namespace SeatRush.Payments;
 
 public sealed class PaymentSimulator(MessageBroker broker) : BackgroundService
 {
-    private static readonly TimeSpan LateBy = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan LateBy = TimeSpan.FromSeconds(8);
 
     protected override Task ExecuteAsync(CancellationToken stopping) =>
         broker.KeepConnectedAsync((channel, connected) =>
