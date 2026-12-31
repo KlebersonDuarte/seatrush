@@ -93,6 +93,19 @@ public sealed class ApiFixture : ITestSystem, IAsyncLifetime
         return OwnerOf(name);
     }
 
+    public async Task WaitForBlockedAsync(NpgsqlConnection blocker, int count = 1)
+    {
+        await using var observer = await Owner.OpenConnectionAsync();
+        for (var wait = 0; wait < 100; wait++)
+        {
+            var blocked = await observer.QuerySingleAsync<int>(
+                "SELECT count(*)::int FROM pg_stat_activity WHERE @ProcessID = ANY(pg_blocking_pids(pid))", new { blocker.ProcessID });
+            if (blocked >= count) return;
+            await Task.Delay(20);
+        }
+        Assert.Fail("Nothing waited for the lock.");
+    }
+
     public async Task PostgresAsync(string command)
     {
         await using var administrator = new NpgsqlConnection(postgres.GetConnectionString());

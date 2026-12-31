@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Dapper;
 
 namespace SeatRush.Tests;
 
@@ -81,6 +83,65 @@ public sealed class DisputeTests(ApiFixture fixture)
 
         Assert.Equal(60, answers.Count(answer => answer.StatusCode is HttpStatusCode.Created));
         Assert.Equal((0, 60), await sale.AuditAsync());
+    }
+
+    [Fact]
+    public async Task A_refusal_always_names_the_price_that_is_really_sold_out()
+    {
+        var sale = await TestSale.CreateAsync(fixture, seats: 10);
+        (await sale.ReserveAsync(await fixture.BuyerAsync(), "half", 0, 1, 2)).EnsureSuccessStatusCode();
+        var buyers = await fixture.BuyersAsync(3);
+        using var time = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        var refusals = new ConcurrentDictionary<string, int>();
+
+        await Task.WhenAll(buyers.Select(async (buyer, index) =>
+        {
+            while (!time.IsCancellationRequested)
+            {
+                var response = await buyer.PostAsJsonAsync($"{sale.Path}/reservation", new
+                {
+                    seats = new[]
+                    {
+                        new { seatId = sale.Seats[3 + 2 * index], priceType = "half" },
+                        new { seatId = sale.Seats[4 + 2 * index], priceType = "full" }
+                    }
+                });
+                if (response.StatusCode is HttpStatusCode.Created)
+                    await buyer.DeleteAsync($"{sale.Path}/reservation");
+                else
+                    refusals.AddOrUpdate((await response.Content.ReadFromJsonAsync<JsonElement>())
+                        .GetProperty("code").GetString()!, 1, (_, count) => count + 1);
+            }
+        }).Append(sale.TakeAndReturnLastHalfPriceAsync(TimeSpan.FromSeconds(4))));
+
+        Assert.Equal(["half_price_sold_out"], refusals.Keys);
+        await sale.AuditAsync();
+    }
+
+    [Fact]
+    public async Task Repeating_a_reservation_that_ends_at_that_moment_reserves_again()
+    {
+        var sale = await TestSale.CreateAsync(fixture, seats: 10);
+        var buyer = await fixture.BuyerAsync();
+        (await sale.ReserveAsync(buyer, 0, 1)).EnsureSuccessStatusCode();
+        await using var holder = await fixture.Owner.OpenConnectionAsync();
+        await using var holding = await holder.BeginTransactionAsync();
+        await holder.ExecuteAsync("UPDATE orders SET status = 'released' WHERE event_id = @EventId", sale);
+        await using var next = await fixture.Owner.OpenConnectionAsync();
+        await using var ending = await next.BeginTransactionAsync();
+
+        var repeating = sale.ReserveAsync(buyer, 0, 1);
+        await fixture.WaitForBlockedAsync(holder);
+        var locking = next.ExecuteAsync("LOCK TABLE orders IN ACCESS EXCLUSIVE MODE");
+        await fixture.WaitForBlockedAsync(holder, 2);
+        await holding.RollbackAsync();
+        await locking;
+        await next.ExecuteAsync(
+            "UPDATE orders SET expires_at = now() - interval '1 second' WHERE event_id = @EventId", sale);
+        await ending.CommitAsync();
+
+        Assert.Equal(HttpStatusCode.Created, (await repeating).StatusCode);
+        Assert.Equal((0, 2), await sale.AuditAsync());
     }
 
     [Fact]

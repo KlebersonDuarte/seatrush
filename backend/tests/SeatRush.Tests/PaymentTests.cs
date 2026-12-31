@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Dapper;
+using Npgsql;
 using SeatRush.Messages;
 using SeatRush.Sales.Orders;
 using SeatRush.Sales.Reservations;
@@ -88,7 +90,7 @@ public sealed class PaymentTests(ApiFixture fixture)
         var buyer = await fixture.BuyerAsync();
         await sale.ReserveAsync(buyer, 0);
         await using (var database = await fixture.Owner.OpenConnectionAsync())
-            await Dapper.SqlMapper.ExecuteAsync(database, """
+            await database.ExecuteAsync("""
                 UPDATE orders SET expires_at = now() + interval '20 seconds' WHERE event_id = @EventId
                 """, new { sale.EventId });
 
@@ -108,6 +110,89 @@ public sealed class PaymentTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task Paying_early_never_shortens_the_time()
+    {
+        var (sale, order) = await StartAsync(0);
+
+        var reservation = await ReadReservationAsync(sale, order.Buyer);
+
+        Assert.InRange(reservation.GetProperty("secondsLeft").GetInt32(), 280, 300);
+    }
+
+    [Fact]
+    public async Task Nobody_takes_the_seats_during_the_extra_time()
+    {
+        var sale = await TestSale.CreateAsync(fixture, seats: 10);
+        var buyer = await fixture.BuyerAsync();
+        await sale.ReserveAsync(buyer, 0);
+        await sale.EndInAsync("2 seconds");
+        var order = await PayAsync(sale, buyer);
+        await Task.Delay(TimeSpan.FromSeconds(2.2));
+
+        await ProblemAssert.RefusedAsync(
+            await sale.ReserveAsync(await fixture.BuyerAsync(), 0), HttpStatusCode.Conflict, "seats_taken");
+        await order.AnswerAsync(PaymentOutcome.Approved);
+        Assert.Equal(("paid", "approved"), await order.StateAsync());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_payment_accepted_at_the_last_second_keeps_its_extra_time(bool secondTab)
+    {
+        var sale = await TestSale.CreateAsync(fixture, seats: 10);
+        var buyer = await fixture.BuyerAsync();
+        await sale.ReserveAsync(buyer, 0);
+        await sale.EndInAsync("2 seconds");
+        await using var blocker = await fixture.Owner.OpenConnectionAsync();
+        await using var blocking = await blocker.BeginTransactionAsync();
+        await blocker.ExecuteAsync(
+            "SELECT 1 FROM seat_allocations WHERE event_id = @EventId FOR UPDATE", new { sale.EventId });
+        var paying = sale.PayAsync(buyer);
+        await fixture.WaitForBlockedAsync(blocker);
+        await Task.Delay(TimeSpan.FromSeconds(2.2));
+
+        var expiring = secondTab ? sale.ReserveAsync(buyer, 1) : sale.CleanAsync();
+        await Task.Delay(TimeSpan.FromMilliseconds(500));
+        await blocking.RollbackAsync();
+        var response = await paying;
+        await expiring;
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var order = await TestOrder.OpenAsync(fixture, buyer, id);
+        Assert.Equal(("paying", "requested"), await order.StateAsync());
+        Assert.Equal((0, 1), await sale.AuditAsync());
+    }
+
+    [Fact]
+    public async Task A_reservation_cannot_be_paid_after_the_event_starts()
+    {
+        var sale = await TestSale.CreateAsync(fixture, seats: 10);
+        var buyer = await fixture.BuyerAsync();
+        await sale.ReserveAsync(buyer, 0);
+        await sale.StartEventAsync();
+
+        await ProblemAssert.RefusedAsync(await sale.PayAsync(buyer), HttpStatusCode.Conflict, "sale_closed");
+    }
+
+    [Theory]
+    [InlineData(false, "paid", "approved")]
+    [InlineData(true, "expired", "refunding")]
+    public async Task An_approval_after_the_event_starts_delivers_only_within_the_time(
+        bool overdue, string status, string payment)
+    {
+        var (sale, order) = await StartAsync(0);
+        await sale.StartEventAsync();
+        if (overdue) await sale.MakeOverdueAsync();
+
+        await order.AnswerAsync(PaymentOutcome.Approved);
+
+        Assert.Equal((status, payment), await order.StateAsync());
+        await sale.AuditAsync();
+    }
+
+    [Fact]
     public async Task An_overdue_reservation_cannot_be_paid()
     {
         var sale = await TestSale.CreateAsync(fixture, seats: 10);
@@ -124,7 +209,6 @@ public sealed class PaymentTests(ApiFixture fixture)
     [InlineData(PaymentOutcome.Approved, PaymentOutcome.Declined, "paid", "approved")]
     [InlineData(PaymentOutcome.Approved, PaymentOutcome.Refunded, "paid", "approved")]
     [InlineData(PaymentOutcome.Declined, PaymentOutcome.Declined, "reserved", "declined")]
-    [InlineData(PaymentOutcome.Declined, PaymentOutcome.Approved, "reserved", "declined")]
     public async Task A_second_answer_changes_nothing(
         PaymentOutcome first, PaymentOutcome second, string status, string payment)
     {
@@ -135,6 +219,82 @@ public sealed class PaymentTests(ApiFixture fixture)
 
         Assert.Equal((status, payment), await order.StateAsync());
         Assert.Equal((0, 2), await sale.AuditAsync());
+    }
+
+    [Fact]
+    public async Task An_approval_after_a_decline_is_refunded_without_touching_the_next_payment()
+    {
+        var (sale, first) = await StartAsync(0, 1);
+        await first.AnswerAsync(PaymentOutcome.Declined);
+        var second = await PayAsync(sale, first.Buyer);
+
+        Assert.Equal(AnswerResult.Applied, await first.AnswerAsync(PaymentOutcome.Approved));
+        Assert.Equal(AnswerResult.AlreadyApplied, await first.AnswerAsync(PaymentOutcome.Approved));
+
+        Assert.Equal(("paying", "requested"), await second.StateAsync());
+        Assert.Contains(
+            await SendEverythingAsync(),
+            request => (request.PaymentId, request.Action) == (first.PaymentId, PaymentAction.Refund));
+        await second.AnswerAsync(PaymentOutcome.Approved);
+        Assert.Equal(("paid", "approved"), await second.StateAsync());
+        Assert.Equal((0, 2), await sale.AuditAsync());
+    }
+
+    [Fact]
+    public async Task A_declined_request_is_never_sent_again_and_stays_declined()
+    {
+        var (sale, order) = await StartAsync(0);
+
+        await order.AnswerAsync(PaymentOutcome.Declined);
+
+        Assert.Equal(0, await order.CountAsync("outbox"));
+        await sale.MakeOverdueAsync();
+        await sale.CleanAsync();
+        Assert.Equal(("expired", "declined"), await order.StateAsync());
+    }
+
+    [Fact]
+    public async Task A_decline_after_expiring_leaves_the_next_reservation_alone()
+    {
+        var (sale, order) = await StartAsync(0);
+        await SendEverythingAsync();
+        await sale.MakeOverdueAsync();
+        await sale.CleanAsync();
+        await sale.ReserveAsync(order.Buyer, 1);
+
+        Assert.Equal(AnswerResult.Applied, await order.AnswerAsync(PaymentOutcome.Declined));
+
+        Assert.Equal(("expired", "declined"), await order.StateAsync());
+        Assert.Equal("reserved", (await ReadReservationAsync(sale, order.Buyer)).GetProperty("status").GetString());
+        Assert.Equal((0, 1), await sale.AuditAsync());
+    }
+
+    [Fact]
+    public async Task An_approval_before_the_cleaning_still_delivers_the_tickets()
+    {
+        var (sale, order) = await StartAsync(0, 1);
+        await sale.MakeOverdueAsync();
+
+        await order.AnswerAsync(PaymentOutcome.Approved);
+        await sale.CleanAsync();
+
+        Assert.Equal(("paid", "approved"), await order.StateAsync());
+        Assert.Equal((0, 2), await sale.AuditAsync());
+    }
+
+    [Fact]
+    public async Task Releasing_an_order_that_was_just_paid_is_refused()
+    {
+        var (sale, order) = await StartAsync(0);
+        await using var blocker = await fixture.Owner.OpenConnectionAsync();
+        await using var approving = await blocker.BeginTransactionAsync();
+        await blocker.ExecuteAsync("UPDATE orders SET status = 'paid', paid_at = now() WHERE id = @Id", order);
+        var releasing = order.Buyer.DeleteAsync($"{sale.Path}/reservation");
+        await fixture.WaitForBlockedAsync(blocker);
+
+        await approving.CommitAsync();
+
+        await ProblemAssert.RefusedAsync(await releasing, HttpStatusCode.Conflict, "payment_in_progress");
     }
 
     [Fact]
@@ -226,6 +386,31 @@ public sealed class PaymentTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task A_slow_broker_never_loses_the_progress_already_made()
+    {
+        var sale = await TestSale.CreateAsync(fixture, seats: 60, startsIn: "1 day");
+        var buyers = await fixture.BuyersAsync(60);
+        await Task.WhenAll(buyers.Select((buyer, index) => sale.StartPaymentAsync(buyer, [index])));
+        var confirmed = new List<Guid>();
+
+        for (var round = 0; round < 3; round++)
+        {
+            var left = 10;
+            using var limit = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                fixture.Payments.SendPendingAsync((request, cancellation) =>
+                {
+                    if (left-- <= 0) return Task.Delay(Timeout.Infinite, cancellation);
+                    confirmed.Add(request.PaymentId);
+                    return Task.CompletedTask;
+                }, limit.Token));
+        }
+
+        Assert.Equal(30, confirmed.Distinct().Count());
+        await SendEverythingAsync();
+    }
+
+    [Fact]
     public async Task Two_workers_never_send_the_same_request()
     {
         var sale = await TestSale.CreateAsync(fixture, seats: 60, startsIn: "1 day");
@@ -257,9 +442,16 @@ public sealed class PaymentTests(ApiFixture fixture)
         var visitor = fixture.Visitor();
         visitor.DefaultRequestHeaders.Add("Order-Code", Guid.NewGuid().ToString());
         await ProblemAssert.RefusedAsync(await visitor.GetAsync(order.Path), HttpStatusCode.NotFound, "not_found");
+        await ProblemAssert.RefusedAsync(
+            await visitor.PostAsync($"{order.Path}/cancellation", null), HttpStatusCode.NotFound, "not_found");
+        Assert.Equal(("paid", "approved"), await order.StateAsync());
+
         visitor.DefaultRequestHeaders.Remove("Order-Code");
         visitor.DefaultRequestHeaders.Add("Order-Code", code);
         Assert.Equal(HttpStatusCode.OK, (await visitor.GetAsync(order.Path)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Accepted, (await visitor.PostAsync($"{order.Path}/cancellation", null)).StatusCode);
+        Assert.Equal(("cancelled", "refunding"), await order.StateAsync());
     }
 
     public static TheoryData<string?, string> InvalidPayments => new()
@@ -273,7 +465,9 @@ public sealed class PaymentTests(ApiFixture fixture)
         { Guid.NewGuid().ToString(), """{ "buyerName": "Ana\nSilva" }""" },
         { Guid.NewGuid().ToString(), $$"""{ "buyerName": "{{new string('a', 101)}}" }""" },
         { Guid.NewGuid().ToString(), """{ "buyerName": "Ana", "scenario": "free" }""" },
-        { Guid.NewGuid().ToString(), """{ "buyerName": "Ana", "scenario": 0 }""" }
+        { Guid.NewGuid().ToString(), """{ "buyerName": "Ana", "scenario": 0 }""" },
+        { Guid.NewGuid().ToString(), """{ "buyerName": "Ana", "scenario": "late,silent" }""" },
+        { Guid.NewGuid().ToString(), """{ "buyerName": "Ana", "scenario": "approve, decline" }""" }
     };
 
     [Theory]
@@ -316,6 +510,14 @@ public sealed class PaymentTests(ApiFixture fixture)
             return Task.CompletedTask;
         }, default) > 0) ;
         return sent;
+    }
+
+    private async Task<TestOrder> PayAsync(TestSale sale, HttpClient buyer)
+    {
+        var response = await sale.PayAsync(buyer);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var order = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return await TestOrder.OpenAsync(fixture, buyer, order.GetProperty("id").GetGuid());
     }
 
     private static async Task<JsonElement> ReadReservationAsync(TestSale sale, HttpClient buyer) =>
