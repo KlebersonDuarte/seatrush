@@ -2,7 +2,7 @@
 
 Numbered seat ticket sales that survive the opening rush. The main promise: **a seat is never sold twice, whatever fails.**
 
-> In development. Parts 1 and 2 of 7 are ready: seats, reservations, simulated payment, tickets and cancellation. The site, the virtual queue, the organizer panel and automatic scaling come next. Shows, people and prices are fictitious.
+> In development. Parts 1 to 3 of 7 are ready: seats, reservations, simulated payment, tickets, cancellation and the buyer site with a live map. The virtual queue, the organizer panel and automatic scaling come next. Shows, people and prices are fictitious.
 
 ## Run
 
@@ -12,7 +12,9 @@ Docker is the only requirement.
 docker compose up --build --detach
 ```
 
-The API answers at `http://localhost:4100`, with three demonstration events. Running the command again renews their dates.
+Open `http://localhost:4101`. There are three demonstration events, and running the command again renews their dates. The API answers at `http://localhost:4100`.
+
+The site is made with Next.js, Tailwind CSS and Motion. It shows the room as the artist sees it, from the stage, and lights the seats you choose.
 
 | Request | Purpose |
 |---|---|
@@ -51,6 +53,16 @@ Errors follow RFC 9457 and carry a stable `code`, such as `seats_taken` or `half
 - **Half price.** 40% of the tickets stay reserved for half price until 48 hours before the event, as Brazilian law requires. The count changes in the same transaction as the seats.
 - **Repeating is safe.** A double click or a lost answer returns the same reservation.
 
+## How the map stays live
+
+- **One stream per page.** The page receives the whole room first and then only the changes, through SignalR over WebSocket.
+- **The API compares the room every 250 ms.** One reader serves everyone watching the same event. It notices changes made by the worker, by other copies of the API and by reservations that expired, without a message for each case.
+- **A broken connection hides nothing.** The page says that the map is paused, reads it again every few seconds and receives the whole room when the connection returns.
+- **The map is only a view.** The reservation is still decided by PostgreSQL. If someone was faster, the page removes only the lost seats from the choice.
+- **Large rooms stay light.** Above 1,500 seats, only the rows near the screen are drawn in detail.
+
+The browser only talks to the site, which forwards `/api` and `/live` to the API. The private link of an order carries its code after `#`, a part that browsers never send to servers.
+
 ## How a payment survives failures
 
 ```mermaid
@@ -83,6 +95,19 @@ dotnet test --solution SeatRush.slnx
 ```
 
 They include 100 people disputing one seat, overlapping groups, repeated clicks, and approval and expiration at the same time, and a crowd paying while programs restart. With the containers running, `sh scripts/smoke-test.sh` also stops the database and RabbitMQ in the middle of a sale.
+
+The site needs Node.js 24 and Google Chrome. The browser tests use the running containers and leave a few sold seats behind.
+
+```sh
+docker compose exec -T postgres psql -U postgres -d seatrush < web/e2e/arena.sql
+cd web
+npm ci
+npm run check
+npm test
+npm run e2e
+```
+
+They buy tickets on a 320 px phone and with the keyboard alone, measure how fast a change reaches another screen, drop connections and answers, enlarge the text, look for accessibility problems with axe and open a room with 10,000 seats.
 
 ## Known limits
 
