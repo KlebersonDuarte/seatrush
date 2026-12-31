@@ -9,7 +9,6 @@ namespace SeatRush.Messages;
 public sealed class MessageBroker(IConfiguration configuration, ILogger<MessageBroker> logger)
 {
     private const ushort MostMessagesAtOnce = 200;
-    private const int DeliveryLimit = 5;
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
 
     private readonly ConnectionFactory factory = new()
@@ -31,12 +30,14 @@ public sealed class MessageBroker(IConfiguration configuration, ILogger<MessageB
                 await using var channel = await connection.CreateChannelAsync(new(
                     publisherConfirmationsEnabled: true,
                     publisherConfirmationTrackingEnabled: true,
-                    consumerDispatchConcurrency: MostMessagesAtOnce), stopping);
+                    // One more than the messages, so the end of a subscription is noticed while all of them wait.
+                    consumerDispatchConcurrency: MostMessagesAtOnce + 1), stopping);
                 channel.ChannelShutdownAsync += (_, _) => lost.CancelAsync();
                 await channel.BasicQosAsync(0, MostMessagesAtOnce, false, stopping);
-                await DeclareAsync(channel, Queues.PaymentRequests, stopping);
-                await DeclareAsync(channel, Queues.PaymentAnswers, stopping);
+                foreach (var queue in new[] { Queues.PaymentRequests, Queues.LatePayments, Queues.PaymentAnswers })
+                    await DeclareAsync(channel, queue, stopping);
                 await work(new MessageChannel(channel, logger), lost.Token);
+                await lost.CancelAsync();
             }
             catch (Exception exception) when (!stopping.IsCancellationRequested)
             {
@@ -54,7 +55,8 @@ public sealed class MessageBroker(IConfiguration configuration, ILogger<MessageB
             new Dictionary<string, object?>
             {
                 ["x-queue-type"] = "quorum",
-                ["x-delivery-limit"] = DeliveryLimit,
+                // Lost connections count for this limit, so it would set valid answers aside.
+                ["x-delivery-limit"] = -1,
                 ["x-dead-letter-exchange"] = "",
                 ["x-dead-letter-routing-key"] = Queues.Refused(queue)
             }, cancellationToken: cancellation);
@@ -63,30 +65,28 @@ public sealed class MessageBroker(IConfiguration configuration, ILogger<MessageB
 
 public sealed class MessageChannel(IChannel channel, ILogger logger)
 {
-    private readonly SemaphoreSlim publishing = new(1);
+    private const int MostAttempts = 5;
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
 
-    public async Task SendAsync<T>(string queue, T message, CancellationToken cancellation)
-    {
-        var body = JsonSerializer.SerializeToUtf8Bytes(message, MessageJson.Options);
-        await publishing.WaitAsync(cancellation);
-        try
-        {
-            await channel.BasicPublishAsync("", queue, mandatory: true,
-                new BasicProperties { Persistent = true, ContentType = "application/json" }, body, cancellation);
-        }
-        finally
-        {
-            publishing.Release();
-        }
-    }
+    public async Task SendAsync<T>(string queue, T message, CancellationToken cancellation) =>
+        await channel.BasicPublishAsync("", queue, mandatory: true,
+            new BasicProperties { Persistent = true, ContentType = "application/json" },
+            JsonSerializer.SerializeToUtf8Bytes(message, MessageJson.Options), cancellation);
 
     public async Task ReceiveAsync<T>(
         string queue, Func<T, CancellationToken, Task<bool>> accept, CancellationToken cancellation)
     {
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var consumer = new AsyncEventingBasicConsumer(channel);
         consumer.ReceivedAsync += (_, delivery) => HandleAsync(queue, delivery, accept, cancellation);
+        consumer.UnregisteredAsync += (_, _) =>
+        {
+            ended.TrySetResult();
+            return Task.CompletedTask;
+        };
         await channel.BasicConsumeAsync(queue, autoAck: false, consumer, cancellation);
-        await Task.Delay(Timeout.Infinite, cancellation);
+        await ended.Task.WaitAsync(cancellation);
+        logger.LogWarning("RabbitMQ ended the subscription to {Queue}. Connecting again.", queue);
     }
 
     private async Task HandleAsync<T>(
@@ -95,7 +95,7 @@ public sealed class MessageChannel(IChannel channel, ILogger logger)
     {
         try
         {
-            if (Read<T>(delivery.Body.Span) is { } message && await accept(message, cancellation))
+            if (Read<T>(delivery.Body.Span) is { } message && await AcceptAsync(queue, message, accept, cancellation))
             {
                 await channel.BasicAckAsync(delivery.DeliveryTag, false, cancellation);
                 return;
@@ -103,15 +103,27 @@ public sealed class MessageChannel(IChannel channel, ILogger logger)
             logger.LogError("A message from {Queue} was refused and kept for analysis.", queue);
             await channel.BasicRejectAsync(delivery.DeliveryTag, requeue: false, cancellation);
         }
-        catch (Exception exception) when (!cancellation.IsCancellationRequested)
+        catch (Exception exception)
         {
-            logger.LogError(exception, "A message from {Queue} failed and returns to the queue.", queue);
-            // Only reject counts for the delivery limit since RabbitMQ 4.3. With nack it would return forever.
-            await channel.BasicRejectAsync(delivery.DeliveryTag, requeue: true, cancellation);
+            logger.LogDebug(exception, "A message from {Queue} returns to the queue with the connection.", queue);
         }
-        catch (OperationCanceledException)
+    }
+
+    private async Task<bool> AcceptAsync<T>(
+        string queue, T message, Func<T, CancellationToken, Task<bool>> accept, CancellationToken cancellation)
+    {
+        for (var attempt = 1; ; attempt++)
         {
-            logger.LogDebug("A message from {Queue} returns to the queue because the connection ended.", queue);
+            try
+            {
+                return await accept(message, cancellation);
+            }
+            catch (Exception exception) when (!cancellation.IsCancellationRequested)
+            {
+                logger.LogError(exception, "Attempt {Attempt} failed for a message from {Queue}.", attempt, queue);
+                if (attempt == MostAttempts) return false;
+                await Task.Delay(RetryDelay, cancellation);
+            }
         }
     }
 

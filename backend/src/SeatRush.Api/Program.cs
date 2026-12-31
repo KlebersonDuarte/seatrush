@@ -1,10 +1,9 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using SeatRush.Api;
 using SeatRush.Api.Database;
 using SeatRush.Api.Events;
 using SeatRush.Api.Orders;
 using SeatRush.Api.Reservations;
+using SeatRush.Messages;
 using SeatRush.Sales;
 using SeatRush.Sales.Database;
 
@@ -31,7 +30,7 @@ builder.Services.ConfigureHttpJsonOptions(json =>
 {
     json.SerializerOptions.RespectNullableAnnotations = true;
     json.SerializerOptions.RespectRequiredConstructorParameters = true;
-    json.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, false));
+    json.SerializerOptions.Converters.Add(new StrictEnumConverter());
 });
 builder.Services.AddHealthChecks().AddCheck<DatabaseCheck>("database", tags: ["ready"]);
 
