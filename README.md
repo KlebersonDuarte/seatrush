@@ -58,20 +58,20 @@ flowchart LR
     Buyer --> API
     API -->|order and request in one transaction| DB[(PostgreSQL)]
     DB -->|pending requests| Worker
-    Worker -->|payment-requests| MQ[[RabbitMQ]]
+    Worker -->|payments.requests| MQ[[RabbitMQ]]
     MQ --> Simulator[Payment simulator]
-    Simulator -->|payment-answers| MQ
+    Simulator -->|payments.answers| MQ
     MQ --> Worker
     Worker -->|answer applied once| DB
 ```
 
 - **The API does not need RabbitMQ.** The payment request is saved together with the order, and the worker sends it later. If the order expires first, the request is withdrawn and nothing is charged.
 - **Messages may repeat, results may not.** Each answer moves the payment from one state to the next only once.
-- **Late approval becomes a refund.** Seats already returned to sale are never taken back.
-- **Broken messages step aside.** They go to a separate queue and the others continue.
+- **Late approval becomes a refund.** Seats already returned to sale are never taken back. The same happens when the provider approves a payment it had declined.
+- **Broken messages step aside.** After five failed attempts they go to a separate queue and the others continue. Lost connections and database problems never count as a failure of the message.
 - **Half price by law.** `half` uses the reserved 40%. `senior` has its own legal right, without a limit, and does not use that reserve.
 
-The worker erases the name, the order code and the tickets 30 days after the event. The API connects with a database user that cannot change prices, past orders or the structure. The buyer code is stored only as a hash.
+The worker erases the name, the order code and the tickets 30 days after the event. It works in small batches, so a large event or a locked order does not stop it. The API connects with a database user that cannot change prices, past orders or the structure. The buyer code is stored only as a hash.
 
 ## Test
 
@@ -87,6 +87,7 @@ They include 100 people disputing one seat, overlapping groups, repeated clicks,
 ## Known limits
 
 - Until the virtual queue arrives, one person can create many sessions and hold many seats.
+- The sale ends when the event starts. A reservation made before that cannot start a payment afterwards.
 - A payment that never gets an answer stays as `requested` after its order expires. A real provider would need a daily check of these cases.
 - The passwords in `compose.yaml` are only for local use, and the ports only answer on this computer.
 
