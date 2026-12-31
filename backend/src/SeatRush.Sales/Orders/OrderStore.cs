@@ -6,6 +6,8 @@ namespace SeatRush.Sales.Orders;
 
 public sealed class OrderStore(NpgsqlDataSource database)
 {
+    private const int ErasingBatchSize = 500;
+
     public async Task<IEnumerable<OrderSummary>> ListAsync(Buyer buyer, CancellationToken cancellation)
     {
         await using var connection = await database.OpenConnectionAsync(cancellation);
@@ -84,18 +86,22 @@ public sealed class OrderStore(NpgsqlDataSource database)
     {
         await using var connection = await database.OpenConnectionAsync(cancellation);
         return await connection.ExecuteScalarAsync<int>(new CommandDefinition("""
-            WITH erased AS (
+            WITH old AS (
+                SELECT o.id FROM orders o JOIN events e ON e.id = o.event_id
+                WHERE o.erased_at IS NULL AND e.starts_at < statement_timestamp() - interval '30 days'
+                LIMIT @ErasingBatchSize
+                FOR UPDATE OF o SKIP LOCKED
+            ), erased AS (
                 UPDATE orders
                 SET buyer_name = NULL, buyer_hash = sha256(uuid_send(gen_random_uuid())),
                     access_code = gen_random_uuid(), erased_at = statement_timestamp()
-                FROM events
-                WHERE events.id = orders.event_id AND orders.erased_at IS NULL
-                  AND events.starts_at < statement_timestamp() - interval '30 days'
+                FROM old
+                WHERE orders.id = old.id
                 RETURNING orders.id
             ), removed AS (
                 DELETE FROM tickets WHERE order_id IN (SELECT id FROM erased)
             )
             SELECT count(*)::int FROM erased
-            """, cancellationToken: cancellation));
+            """, new { ErasingBatchSize }, cancellationToken: cancellation));
     }
 }
