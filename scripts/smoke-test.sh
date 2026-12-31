@@ -2,6 +2,7 @@
 set -eu
 
 api=http://localhost:4100
+site=http://localhost:4101
 event=$api/api/v1/events/0e000000-0000-4000-8000-000000000001
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -20,10 +21,10 @@ status() {
 
 wait_until_ready() {
   for _ in $(seq 1 60); do
-    [ "$(status "$api/health/ready")" = 200 ] && return
+    [ "$(status "$api/health/ready")" = 200 ] && [ "$(status "$site/privacy")" = 200 ] && return
     sleep 1
   done
-  echo "FAILED: the API is not ready"
+  echo "FAILED: the system is not ready"
   exit 1
 }
 
@@ -58,6 +59,9 @@ wait_until_ready
 status "$event/seats" > /dev/null
 seat=$(grep -o '"id":"[^"]*","area":"[^"]*","row":"[^"]*","number":[0-9]*,"status":"available"' "$work/body" \
   | head -n 1 | cut -d'"' -f4)
+expect "site shows the events" 200 "$(status "$site/")"
+grep -q 'Midnight Signal' "$work/body" || { echo "FAILED: the home page has no events"; exit 1; }
+expect "site forwards to the API" 200 "$(status "$site/api/v1/events")"
 expect "first buyer session" 204 "$(status -c "$work/first" -X POST "$api/api/v1/buyer-session")"
 expect "second buyer session" 204 "$(status -c "$work/second" -X POST "$api/api/v1/buyer-session")"
 expect "seat reserved" 201 "$(reserve first)"
