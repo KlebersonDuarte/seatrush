@@ -4,11 +4,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type SubmitEvent, useCallback, useEffect, useState } from 'react';
 import { api, messageOf } from '@/lib/api';
-import { formatCount, formatDay, formatMoment, formatMoney, formatMonth } from '@/lib/format';
+import { formatCount, formatMoment, formatMoney } from '@/lib/format';
 import { isUuid } from '@/lib/ids';
 import type { OrderStatus, OrderSummary } from '@/lib/types';
 import { useReturn } from '@/lib/use-time';
 import { type Message, Notice } from './notice';
+import { PosterArt } from './poster-art';
 
 const STATUS: Record<OrderStatus, string> = {
   reserved: 'Waiting for payment',
@@ -36,9 +37,9 @@ export function OrderList() {
   useReturn(read);
 
   return (
-    <div className="grid gap-x-12 gap-y-10 px-4 pt-6 sm:px-8 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+    <div className="mx-auto grid max-w-[96rem] gap-x-12 gap-y-10 px-4 pt-6 sm:px-8 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
       <section className="min-w-0">
-        <h1 className="title-big">My tickets</h1>
+        <h1 className="title-big sign">My tickets</h1>
         <div className="mt-5 space-y-4">
           <Notice message={message} />
           {message && (
@@ -62,17 +63,20 @@ export function OrderList() {
           {orders?.map((order) => (
             <li
               key={order.id}
-              className="relative grid grid-cols-[4.5rem_minmax(0,1fr)] rounded-lg bg-pit transition-colors hover:bg-velvet/40"
+              data-show={order.artwork}
+              className="group relative grid grid-cols-[5.5rem_minmax(0,1fr)] overflow-hidden rounded-xl bg-house transition-colors hover:bg-velvet sm:grid-cols-[8rem_minmax(0,1fr)]"
             >
-              <span className="border-house border-r-3 border-dashed p-3 text-center font-display">
-                <span className="block font-black text-4xl leading-none">{formatDay(order.startsAt)}</span>
-                <span className="font-bold text-mist">{formatMonth(order.startsAt)}</span>
+              <span className="relative overflow-hidden">
+                <PosterArt
+                  artwork={order.artwork}
+                  className="absolute inset-0 size-full transition-[scale] duration-500 group-hover:scale-110"
+                />
               </span>
-              <span className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 p-4">
+              <span className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 p-4 sm:p-6">
                 <span className="min-w-0">
                   <Link
                     href={`/orders/${order.id}`}
-                    className="wrap-anywhere font-bold font-display text-2xl leading-tight after:absolute after:inset-0"
+                    className="wrap-anywhere font-display font-extrabold text-3xl leading-none after:absolute after:inset-0"
                   >
                     {order.eventName}
                   </Link>
@@ -107,7 +111,7 @@ function OpenOrder() {
   };
 
   return (
-    <form onSubmit={open} className="min-w-0 space-y-4 self-start rounded-lg bg-velvet/20 p-5 sm:p-6">
+    <form onSubmit={open} className="min-w-0 space-y-4 self-start rounded-xl bg-pit p-5 sm:p-6">
       <h2 className="text-[min(1.875rem,11vw)]">Bought on another device?</h2>
       <p className="text-mist">Both values are on the purchase page.</p>
       <label className="block">

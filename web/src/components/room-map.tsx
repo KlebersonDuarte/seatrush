@@ -18,6 +18,8 @@ import { SeatLegend, type SeatLook, SeatShapes } from './seat-shapes';
 const LARGE_ROOM = 1_500;
 const FIRST_ROWS = 14;
 const MARGIN = 120;
+const BOARDS = Array.from({ length: 13 }, (_, index) => (index - 6) / 6.5);
+const BULBS = Array.from({ length: 11 }, (_, index) => (index - 5) / 5.4);
 
 const DIRECTIONS: Record<string, Direction> = {
   ArrowLeft: 'left',
@@ -145,18 +147,18 @@ export function RoomMap({ layout, areas, lookOf, lit, onToggle }: Props) {
       <div
         ref={frame}
         onScroll={findNearRows}
-        className="relative h-[62dvh] [--closeness:0.72] pointer-coarse:[--closeness:1] sm:pointer-coarse:[--closeness:0.8] min-h-80 overflow-auto rounded-lg bg-linear-to-b from-pit to-house lg:h-auto lg:min-h-0 lg:flex-1"
+        className={`relative flex h-[62dvh] flex-col [--closeness:0.72] pointer-coarse:[--closeness:1] sm:pointer-coarse:[--closeness:0.8] min-h-80 overflow-auto hall rounded-xl lg:h-auto lg:min-h-0 lg:flex-1 ${isWhole ? '' : 'mask-t-from-[calc(100%-2.5rem)]'}`}
       >
         <svg
           data-room
           viewBox={`0 0 ${layout.width} ${layout.height}`}
-          className="mx-auto block touch-manipulation select-none"
+          className="mx-auto mt-auto block shrink-0 touch-manipulation select-none"
           style={
             isWhole
               ? { width: '100%', height: '100%' }
               : {
                   width: `max(100%, calc(${layout.width}px * var(--closeness)))`,
-                  maxWidth: Math.max(layout.width * 1.25, 480),
+                  maxWidth: Math.max(layout.width * 1.4, Math.min(layout.width * 1.9, 840)),
                 }
           }
           onClick={click}
@@ -211,25 +213,51 @@ function Stage({ layout }: { layout: RoomLayout }) {
   const { x, y } = layout.stage;
   const half = layout.width / 2;
   const top = layout.height - STAGE_HEIGHT * 0.72;
+  const edgeAt = (part: number) => ({ x: x + part * half * 0.72, y: top + 13 * (1 - part ** 2) });
   return (
     <g aria-hidden="true">
       <defs>
         <radialGradient id="footlight" cx="50%" cy="100%" r="75%">
-          <stop offset="0" stopColor="var(--color-tungsten)" stopOpacity=".3" />
-          <stop offset="1" stopColor="var(--color-tungsten)" stopOpacity="0" />
+          <stop offset="0" stopColor="var(--color-glow)" stopOpacity=".42" />
+          <stop offset="1" stopColor="var(--color-glow)" stopOpacity="0" />
         </radialGradient>
+        <linearGradient id="stage-floor" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#c57a43" />
+          <stop offset="1" stopColor="#6a3420" />
+        </linearGradient>
       </defs>
       <ellipse cx={x} cy={layout.height} rx={half * 0.95} ry={STAGE_HEIGHT * 1.9} fill="url(#footlight)" />
       <path
         d={`M${x - half * 0.72} ${top}Q${x} ${top + 26} ${x + half * 0.72} ${top}L${x + half} ${layout.height}H${x - half}z`}
-        fill="#123c45"
-        stroke="var(--color-velvet)"
-        strokeWidth="2"
+        fill="url(#stage-floor)"
       />
-      <text x={x} y={y + 30} textAnchor="middle" className="fill-haze font-display text-[24px] font-bold">
+      <g stroke="#4a2114" strokeWidth="1.5" opacity=".6">
+        {BOARDS.map((part) => {
+          const edge = edgeAt(part);
+          return <path key={part} d={`M${edge.x} ${edge.y}L${x + part * half} ${layout.height}`} />;
+        })}
+      </g>
+      <g fill="var(--color-stock)">
+        {BULBS.map((part) => {
+          const edge = edgeAt(part);
+          return (
+            <g key={part}>
+              <circle cx={edge.x} cy={edge.y} r="11" fill="var(--color-tungsten)" opacity=".3" />
+              <circle cx={edge.x} cy={edge.y} r="4.5" />
+            </g>
+          );
+        })}
+      </g>
+      <text
+        x={x}
+        y={y + 30}
+        textAnchor="middle"
+        className="fill-stock font-display text-[26px] font-extrabold"
+      >
         You are on the stage
       </text>
-      <circle cx={x} cy={y - 14} r="6" fill="var(--color-stock)" />
+      <ellipse cx={x} cy={y - 12} rx="18" ry="6" fill="#3a170d" opacity=".6" />
+      <circle cx={x} cy={y - 16} r="8" fill="var(--color-stock)" />
     </g>
   );
 }

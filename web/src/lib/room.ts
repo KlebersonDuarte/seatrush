@@ -127,6 +127,27 @@ export function findClosestSeat(
     );
 }
 
+export function findGroupAt(
+  layout: RoomLayout,
+  seat: PlacedSeat,
+  count: number,
+  isFree: (seat: PlacedSeat) => boolean,
+): PlacedSeat[] {
+  const row = layout.rows.find(({ seats }) => seats.some(({ id }) => id === seat.id))?.seats ?? [];
+  const joins = (index: number) => {
+    const [left, right] = [row[index], row[index + 1]];
+    return (
+      left !== undefined && right !== undefined && isFree(left) && isFree(right) && isUnbroken([left, right])
+    );
+  };
+  const index = row.findIndex(({ id }) => id === seat.id);
+  let end = index;
+  while (end - index + 1 < count && joins(end)) end++;
+  let start = index;
+  while (end - start + 1 < count && joins(start - 1)) start--;
+  return row.slice(start, end + 1);
+}
+
 export interface Suggestion {
   seats: PlacedSeat[];
   together: boolean;

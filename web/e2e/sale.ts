@@ -13,11 +13,12 @@ export async function findFreeSeats(request: APIRequestContext, area: string, ro
   const { parallelIndex, config } = test.info();
   const inRow = seats.filter((seat) => seat.area === area && seat.row === row);
   const share = Math.floor(inRow.length / config.workers);
-  const free = inRow
-    .slice(parallelIndex * share, (parallelIndex + 1) * share)
-    .filter(({ status }) => status === 'available');
-  expect(free.length, `free seats in ${area} ${row}`).toBeGreaterThanOrEqual(count);
-  return free.slice(0, count);
+  const own = inRow.slice(parallelIndex * share, (parallelIndex + 1) * share);
+  const together = own
+    .map((_, start) => own.slice(start, start + count))
+    .find((group) => group.length === count && group.every(({ status }) => status === 'available'));
+  expect(together, `${count} free seats together in ${area} ${row}`).toBeDefined();
+  return together ?? [];
 }
 
 export async function openMap(page: Page, eventId = ON_SALE) {
@@ -26,11 +27,15 @@ export async function openMap(page: Page, eventId = ON_SALE) {
   await (await live).waitForEvent('framereceived');
 }
 
+export const askFor = (page: Page, people: number) =>
+  page.getByRole('radio', { name: String(people), exact: true }).check();
+
 export async function choose(page: Page, seats: MapSeat[]) {
-  for (const seat of seats) {
-    await seatOf(page, seat).click();
-    await expect(seatOf(page, seat)).toHaveAttribute('data-state', 'mine');
-  }
+  const [first] = seats;
+  if (!first) throw new Error('No seats');
+  await askFor(page, seats.length);
+  await seatOf(page, first).click();
+  for (const seat of seats) await expect(seatOf(page, seat)).toHaveAttribute('data-state', 'mine');
 }
 
 export async function reserve(page: Page, seats: MapSeat[]) {
