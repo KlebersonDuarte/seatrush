@@ -29,6 +29,7 @@ public abstract record PayResult
     public sealed record NoReservation : PayResult;
     public sealed record ReservationExpired : PayResult;
     public sealed record InProgress : PayResult;
+    public sealed record SaleClosed : PayResult;
 }
 
 public enum CancelResult { Cancelled, UnknownOrder, Unavailable }

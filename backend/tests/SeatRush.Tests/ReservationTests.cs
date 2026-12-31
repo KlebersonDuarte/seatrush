@@ -137,6 +137,8 @@ public sealed class ReservationTests(ApiFixture fixture)
     }
 
     [Theory]
+    [InlineData("""{ "seats": [{ "seatId": "SEAT", "priceType": "half,senior" }] }""")]
+    [InlineData("""{ "seats": [{ "seatId": "SEAT", "priceType": "full,senior" }] }""")]
     [InlineData("")]
     [InlineData("null")]
     [InlineData("{}")]

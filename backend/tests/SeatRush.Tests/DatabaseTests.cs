@@ -1,6 +1,8 @@
 using Dapper;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SeatRush.Sales.Database;
+using SeatRush.Sales.Reservations;
 
 namespace SeatRush.Tests;
 
@@ -66,9 +68,50 @@ public sealed class DatabaseTests(ApiFixture fixture)
 
         DatabaseSetup.Migrate(connection);
 
-        Assert.Equal((2L, 1L), await database.QuerySingleAsync<(long, long)>("""
+        Assert.Equal((3L, 1L), await database.QuerySingleAsync<(long, long)>("""
             SELECT (SELECT count(*) FROM schemaversions),
                    (SELECT count(*) FROM orders WHERE status = 'reserved' AND access_code IS NOT NULL)
+            """));
+    }
+
+    [Fact]
+    public async Task An_open_payment_with_a_combined_scenario_can_expire_after_the_upgrade()
+    {
+        var connection = await fixture.CreateDatabaseAsync("combined_scenario");
+        DatabaseSetup.Migrate(connection);
+        await DatabaseSetup.AddDemonstrationAsync(connection);
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync();
+        await database.ExecuteAsync("""
+            ALTER TABLE payments DROP CONSTRAINT payments_scenario_check;
+            DELETE FROM schemaversions WHERE scriptname LIKE '%0003_payment_scenarios.sql'
+            """);
+        var paying = await database.BeginTransactionAsync();
+        var orderId = await database.QuerySingleAsync<Guid>("""
+            WITH new_order AS (
+                INSERT INTO orders (event_id, buyer_hash, status, total_cents, created_at, expires_at)
+                SELECT id, sha256('buyer'), 'paying', 100, now(), now() - interval '1 second' FROM events LIMIT 1
+                RETURNING id
+            ), payment AS (
+                INSERT INTO payments (order_id, idempotency_key, amount_cents, scenario, status)
+                SELECT id, gen_random_uuid(), 100, '7', 'requested' FROM new_order
+                RETURNING id
+            ), message AS (
+                INSERT INTO outbox (payment_id, action) SELECT id, 'charge' FROM payment
+            )
+            SELECT id FROM new_order
+            """);
+
+        var migrating = Task.Run(() => DatabaseSetup.Migrate(connection));
+        await fixture.WaitForBlockedAsync(database);
+        await paying.CommitAsync();
+        await migrating;
+        await using var api = fixture.CreateApi(fixture.AppOf("combined_scenario"));
+        await api.Services.GetRequiredService<ReservationStore>().ExpireAsync(orderId, default);
+
+        Assert.Equal(("expired", "not_sent", 0L), await database.QuerySingleAsync<(string, string, long)>("""
+            SELECT o.status, p.status, (SELECT count(*) FROM outbox)
+            FROM orders o JOIN payments p ON p.order_id = o.id
             """));
     }
 

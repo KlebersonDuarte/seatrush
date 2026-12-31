@@ -17,9 +17,10 @@ public sealed class PaymentStore(NpgsqlDataSource database, IOptions<Reservation
         await using var connection = await database.OpenConnectionAsync(cancellation);
         await using var transaction = await connection.BeginTransactionAsync(cancellation);
         var order = await connection.QuerySingleOrDefaultAsync<OpenOrder>(new CommandDefinition("""
-            SELECT id AS Id, status AS Status FROM orders
-            WHERE event_id = @eventId AND buyer_hash = @Hash AND status IN ('reserved', 'paying')
-            FOR UPDATE
+            SELECT o.id AS Id, o.status AS Status, e.starts_at <= statement_timestamp() AS EventStarted
+            FROM orders o JOIN events e ON e.id = o.event_id
+            WHERE o.event_id = @eventId AND o.buyer_hash = @Hash AND o.status IN ('reserved', 'paying')
+            FOR UPDATE OF o
             """, new { eventId, buyer.Hash }, cancellationToken: cancellation));
 
         var previous = await connection.QueryFirstOrDefaultAsync<Guid?>(new CommandDefinition("""
@@ -29,6 +30,7 @@ public sealed class PaymentStore(NpgsqlDataSource database, IOptions<Reservation
         if (previous is not null) return new PayResult.Repeated(previous.Value);
         if (order is null) return new PayResult.NoReservation();
         if (order.Status is OrderStatus.Paying) return new PayResult.InProgress();
+        if (order.EventStarted) return new PayResult.SaleClosed();
 
         var expiresAt = await connection.QuerySingleOrDefaultAsync<DateTime?>(new CommandDefinition("""
             UPDATE orders
@@ -72,24 +74,35 @@ public sealed class PaymentStore(NpgsqlDataSource database, IOptions<Reservation
             """, new { BatchSize }, cancellationToken: cancellation))).AsList();
         if (pending.Count == 0) return 0;
 
-        foreach (var request in pending)
+        var sending = pending.Select(SendAsync).ToList();
+        try
+        {
+            await Task.WhenAll(sending);
+        }
+        finally
+        {
+            var ids = pending.Where((_, index) => sending[index].IsCompletedSuccessfully)
+                .Select(request => request.Id).ToArray();
+            await connection.ExecuteAsync("DELETE FROM outbox WHERE id = ANY(@ids)", new { ids });
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+        return pending.Count;
+
+        async Task SendAsync(PendingRequest request) =>
             await send(new(request.PaymentId, request.Action, request.AmountCents, request.Scenario,
                 request.SeatsHeldUntil), cancellation);
-        await connection.ExecuteAsync(new CommandDefinition("""
-            DELETE FROM outbox WHERE id = ANY(@ids)
-            """, new { ids = pending.Select(request => request.Id).ToArray() }, cancellationToken: cancellation));
-        await transaction.CommitAsync(CancellationToken.None);
-        return pending.Count;
     }
 
     public async Task<AnswerResult> ApplyAsync(PaymentAnswer answer, CancellationToken cancellation)
     {
         await using var connection = await database.OpenConnectionAsync(cancellation);
         await using var transaction = await connection.BeginTransactionAsync(cancellation);
-        var order = await connection.QuerySingleOrDefaultAsync<OpenOrder>(new CommandDefinition("""
-            SELECT o.id AS Id, o.status AS Status FROM orders o
+        var order = await connection.QuerySingleOrDefaultAsync<AnsweredOrder>(new CommandDefinition("""
+            SELECT o.id AS Id, o.status AS Status,
+                   e.starts_at > statement_timestamp() OR o.expires_at > statement_timestamp() AS InTime
+            FROM orders o JOIN events e ON e.id = o.event_id
             WHERE o.id = (SELECT order_id FROM payments WHERE id = @PaymentId)
-            FOR UPDATE
+            FOR UPDATE OF o
             """, answer, cancellationToken: cancellation));
         if (order is null) return AnswerResult.UnknownPayment;
 
@@ -101,11 +114,15 @@ public sealed class PaymentStore(NpgsqlDataSource database, IOptions<Reservation
             case (PaymentOutcome.Approved, "requested" or "not_sent"):
                 await ApproveAsync(connection, order, answer.PaymentId, cancellation);
                 break;
+            case (PaymentOutcome.Approved, "declined"):
+                await RefundAsync(connection, answer.PaymentId, cancellation);
+                break;
             case (PaymentOutcome.Declined, "requested"):
                 await ChangeAsync(connection, answer.PaymentId, "declined", cancellation);
                 await connection.ExecuteAsync(new CommandDefinition("""
+                    DELETE FROM outbox WHERE payment_id = @PaymentId AND action = 'charge';
                     UPDATE orders SET status = 'reserved' WHERE id = @Id AND status = 'paying'
-                    """, order, cancellationToken: cancellation));
+                    """, new { answer.PaymentId, order.Id }, cancellationToken: cancellation));
                 break;
             case (PaymentOutcome.Refunded, "refunding"):
                 await ChangeAsync(connection, answer.PaymentId, "refunded", cancellation);
@@ -124,10 +141,10 @@ public sealed class PaymentStore(NpgsqlDataSource database, IOptions<Reservation
             """, new { paymentId }, cancellationToken: cancellation));
 
     private static async Task ApproveAsync(
-        NpgsqlConnection connection, OpenOrder order, Guid paymentId, CancellationToken cancellation)
+        NpgsqlConnection connection, AnsweredOrder order, Guid paymentId, CancellationToken cancellation)
     {
         var waiting = order.Status is OrderStatus.Paying;
-        if (waiting && await OrderEnding.LockSeatsAsync(connection, order.Id, cancellation))
+        if (waiting && order.InTime && await OrderEnding.LockSeatsAsync(connection, order.Id, cancellation))
         {
             await ChangeAsync(connection, paymentId, "approved", cancellation);
             await connection.ExecuteAsync(new CommandDefinition("""
@@ -149,7 +166,9 @@ public sealed class PaymentStore(NpgsqlDataSource database, IOptions<Reservation
             UPDATE payments SET status = @status WHERE id = @paymentId
             """, new { paymentId, status }, cancellationToken: cancellation));
 
-    private sealed record OpenOrder(Guid Id, OrderStatus Status);
+    private sealed record OpenOrder(Guid Id, OrderStatus Status, bool EventStarted);
+
+    private sealed record AnsweredOrder(Guid Id, OrderStatus Status, bool InTime);
 
     private sealed record PendingRequest(
         Guid Id, Guid PaymentId, PaymentAction Action, int AmountCents, PaymentScenario Scenario,

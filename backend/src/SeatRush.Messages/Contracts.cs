@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace SeatRush.Messages;
 
@@ -16,10 +15,11 @@ public sealed record PaymentAnswer(Guid PaymentId, PaymentOutcome Outcome);
 
 public static class Queues
 {
-    public const string PaymentRequests = "payment-requests";
-    public const string PaymentAnswers = "payment-answers";
+    public const string PaymentRequests = "payments.requests";
+    public const string LatePayments = "payments.late";
+    public const string PaymentAnswers = "payments.answers";
 
-    public static string Refused(string queue) => $"{queue}-refused";
+    public static string Refused(string queue) => $"{queue}.refused";
 }
 
 public static class MessageJson
@@ -28,6 +28,6 @@ public static class MessageJson
     {
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower, false) }
+        Converters = { new StrictEnumConverter() }
     };
 }

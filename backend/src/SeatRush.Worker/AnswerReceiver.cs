@@ -23,11 +23,15 @@ public sealed class AnswerReceiver(MessageBroker broker, PaymentStore payments, 
             {
                 return await payments.ApplyAsync(answer, cancellation) is not AnswerResult.UnknownPayment;
             }
-            catch (NpgsqlException exception) when (exception.IsTransient)
+            catch (NpgsqlException exception) when (!IsCausedByTheAnswer(exception))
             {
-                logger.LogWarning("Payment {PaymentId} waits for the database.", answer.PaymentId);
+                logger.LogWarning(
+                    "Payment {PaymentId} waits for the database: {Reason}", answer.PaymentId, exception.Message);
                 await Task.Delay(RetryDelay, cancellation);
             }
         }
     }
+
+    private static bool IsCausedByTheAnswer(NpgsqlException exception) =>
+        exception is PostgresException { SqlState: ['2', '2' or '3', ..] };
 }

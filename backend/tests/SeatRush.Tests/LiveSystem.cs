@@ -48,13 +48,16 @@ public sealed class LiveSystem : ITestSystem, IAsyncDisposable
 
     public Task<IHost> StartWorkerAsync() => StartAsync(services => services.AddSalesWorker());
 
-    public Task<IHost> StartSimulatorAsync() => StartAsync(services =>
-        services.AddSingleton<MessageBroker>().AddHostedService<PaymentSimulator>());
+    public Task<IHost> StartSimulatorAsync() => StartAsync(services => services.AddPaymentSimulator());
 
     public Task<HttpClient> BuyerAsync() => fixture.BuyerAsync(Api);
 
     public async Task<IConnection> ConnectAsync() =>
         await new ConnectionFactory { Uri = new(broker) }.CreateConnectionAsync();
+
+    public Task LimitHoldingAsync(TimeSpan time) => fixture.RabbitAsync(
+        "set_policy", "-p", name, "--apply-to", "queues", "holding", ".*",
+        $$"""{"consumer-timeout":{{time.TotalMilliseconds}}}""");
 
     public MessageBroker CreateMessageBroker() => new(
         new ConfigurationBuilder().AddInMemoryCollection([new("ConnectionStrings:RabbitMq", broker)]).Build(),

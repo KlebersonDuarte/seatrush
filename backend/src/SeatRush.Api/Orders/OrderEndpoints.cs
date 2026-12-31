@@ -60,6 +60,7 @@ public static class OrderEndpoints
                 await ShowAsync(repeated.OrderId, access, orders, StatusCodes.Status202Accepted, cancellation),
             PayResult.InProgress => Problems.Conflict(
                 "payment_in_progress", "The payment is being processed. Wait for the answer."),
+            PayResult.SaleClosed => Problems.Conflict("sale_closed", "The sale for this event has ended."),
             PayResult.ReservationExpired => Problems.Conflict(
                 "reservation_expired", "The time to pay has ended and the seats are back on sale."),
             _ => Problems.NotFound("You have no reservation for this event.")

@@ -64,14 +64,46 @@ public sealed record TestSale(ITestSystem System, Guid EventId, IReadOnlyList<Gu
 
     private static string Name(PaymentScenario scenario) => scenario.ToString().ToLowerInvariant();
 
-    public async Task MakeOverdueAsync()
+    public Task MakeOverdueAsync() => EndInAsync("-1 second");
+
+    public async Task EndInAsync(string time)
     {
         await using var database = await System.Owner.OpenConnectionAsync();
         await database.ExecuteAsync("""
-            UPDATE orders SET expires_at = now() - interval '1 second' WHERE event_id = @EventId AND status IN ('reserved', 'paying');
-            UPDATE seat_allocations SET expires_at = now() - interval '1 second'
+            UPDATE orders SET expires_at = now() + @time::interval
+            WHERE event_id = @EventId AND status IN ('reserved', 'paying');
+            UPDATE seat_allocations SET expires_at = now() + @time::interval
             WHERE event_id = @EventId AND status = 'held';
-            """, new { EventId });
+            """, new { EventId, time });
+    }
+
+    public async Task TakeAndReturnLastHalfPriceAsync(TimeSpan time)
+    {
+        await using var database = await System.Owner.OpenConnectionAsync();
+        await database.ExecuteAsync($"""
+            DO $$
+            DECLARE finish timestamptz := clock_timestamp() + interval '{time.TotalSeconds} seconds';
+            BEGIN
+                WHILE clock_timestamp() < finish LOOP
+                    UPDATE event_counters SET half_taken = half_taken + 1
+                    WHERE event_id = '{EventId}' AND half_taken < half_reserved;
+                    IF FOUND THEN
+                        COMMIT;
+                        UPDATE event_counters SET half_taken = half_taken - 1 WHERE event_id = '{EventId}';
+                    END IF;
+                    COMMIT;
+                END LOOP;
+            END $$
+            """);
+    }
+
+    public async Task StartEventAsync(string ago = "1 second")
+    {
+        await using var database = await System.Owner.OpenConnectionAsync();
+        await database.ExecuteAsync("""
+            UPDATE events SET sales_open_at = now() - interval '90 days', starts_at = now() - @ago::interval
+            WHERE id = @EventId
+            """, new { EventId, ago });
     }
 
     public async Task CleanAsync()

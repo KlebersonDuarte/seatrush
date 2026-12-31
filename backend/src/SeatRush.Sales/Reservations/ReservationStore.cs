@@ -16,30 +16,11 @@ public sealed class ReservationStore(NpgsqlDataSource database, IOptions<Reserva
         var prices = await ReadPricesAsync(connection, eventId, choices, cancellation);
         if (prices.Count != choices.Count) return new ReserveResult.UnknownSeat();
 
-        // Runs in its own transaction: it locks the event counter, which must always be locked after the seats.
-        await EndOverdueAsync(connection, eventId, buyer, cancellation);
-
-        await using var transaction = await connection.BeginTransactionAsync(cancellation);
-        var order = await CreateOrderAsync(connection, eventId, buyer, choices, prices, cancellation);
-        if (order is null)
+        while (true)
         {
-            await transaction.RollbackAsync(cancellation);
-            return await FindAsync(connection, eventId, buyer, cancellation) is { } current && IsSame(current, choices)
-                ? new ReserveResult.Repeated(current)
-                : new ReserveResult.AnotherReservation();
+            if (await AttemptAsync(connection, eventId, buyer, choices, prices, cancellation) is { } result)
+                return result;
         }
-
-        var taken = await TakeSeatsAsync(connection, eventId, order, choices, cancellation);
-        if (taken.Count != choices.Count)
-            return new ReserveResult.SeatsTaken(
-                [.. choices.Select(choice => choice.SeatId).Except(taken.Select(seat => seat.SeatId))]);
-
-        if (await CountTicketsAsync(connection, eventId, choices, taken, cancellation) is { } soldOut) return soldOut;
-
-        await transaction.CommitAsync(CancellationToken.None);
-        return await FindAsync(connection, eventId, buyer, cancellation) is { } created
-            ? new ReserveResult.Created(created)
-            : new ReserveResult.AnotherReservation();
     }
 
     public async Task<Reservation?> FindAsync(Guid eventId, Buyer buyer, CancellationToken cancellation)
@@ -72,6 +53,40 @@ public sealed class ReservationStore(NpgsqlDataSource database, IOptions<Reserva
     {
         await using var connection = await database.OpenConnectionAsync(cancellation);
         await OrderEnding.ExpireAsync(connection, orderId, cancellation);
+    }
+
+    // Returns nothing when the reservation ended in another tab meanwhile, so another attempt is needed.
+    private async Task<ReserveResult?> AttemptAsync(
+        NpgsqlConnection connection, Guid eventId, Buyer buyer, IReadOnlyList<SeatChoice> choices,
+        IReadOnlyDictionary<Guid, int> prices, CancellationToken cancellation)
+    {
+        // Runs in its own transaction: it locks the event counter, which must always be locked after the seats.
+        await EndOverdueAsync(connection, eventId, buyer, cancellation);
+
+        await using var transaction = await connection.BeginTransactionAsync(cancellation);
+        var order = await CreateOrderAsync(connection, eventId, buyer, choices, prices, cancellation);
+        if (order is null)
+        {
+            await transaction.RollbackAsync(cancellation);
+            return await FindAsync(connection, eventId, buyer, cancellation) switch
+            {
+                null => null,
+                var current when IsSame(current, choices) => new ReserveResult.Repeated(current),
+                _ => new ReserveResult.AnotherReservation()
+            };
+        }
+
+        var taken = await TakeSeatsAsync(connection, eventId, order, choices, cancellation);
+        if (taken.Count != choices.Count)
+            return new ReserveResult.SeatsTaken(
+                [.. choices.Select(choice => choice.SeatId).Except(taken.Select(seat => seat.SeatId))]);
+
+        if (await CountTicketsAsync(connection, eventId, choices, taken, cancellation) is { } soldOut) return soldOut;
+
+        await transaction.CommitAsync(CancellationToken.None);
+        return await FindAsync(connection, eventId, buyer, cancellation) is { } created
+            ? new ReserveResult.Created(created)
+            : null;
     }
 
     private static async Task<ReserveResult?> FindSaleObstacleAsync(
@@ -166,27 +181,31 @@ public sealed class ReservationStore(NpgsqlDataSource database, IOptions<Reserva
             half = Added(PriceType.Half),
             general = Added(PriceType.Full) + Added(PriceType.Senior)
         };
-        var counted = await connection.ExecuteAsync(new CommandDefinition("""
-            UPDATE event_counters c
-            SET half_taken = c.half_taken + @half, general_taken = c.general_taken + @general
-            FROM events e
-            WHERE c.event_id = @eventId AND e.id = c.event_id
-              AND c.half_taken + @half <= c.half_reserved
-              AND (@general <= 0
-                   OR c.general_taken + @general <= c.public_total - c.half_reserved
-                   OR e.starts_at - interval '48 hours' <= statement_timestamp())
-            """, change, cancellationToken: cancellation));
-        if (counted == 1) return null;
+        while (true)
+        {
+            var counted = await connection.ExecuteAsync(new CommandDefinition("""
+                UPDATE event_counters c
+                SET half_taken = c.half_taken + @half, general_taken = c.general_taken + @general
+                FROM events e
+                WHERE c.event_id = @eventId AND e.id = c.event_id
+                  AND c.half_taken + @half <= c.half_reserved
+                  AND (@general <= 0
+                       OR c.general_taken + @general <= c.public_total - c.half_reserved
+                       OR e.starts_at - interval '48 hours' <= statement_timestamp())
+                """, change, cancellationToken: cancellation));
+            if (counted == 1) return null;
 
-        var (halfPriceSoldOut, reserveReleasedAt) = await connection.QuerySingleAsync<(bool, DateTime)>(
-            new CommandDefinition("""
-                SELECT c.half_taken + @half > c.half_reserved, e.starts_at - interval '48 hours'
+            var limits = await connection.QuerySingleAsync<Limits>(new CommandDefinition("""
+                SELECT c.half_taken + @half > c.half_reserved AS HalfPriceSoldOut,
+                       @general > 0 AND c.general_taken + @general > c.public_total - c.half_reserved
+                           AND e.starts_at - interval '48 hours' > statement_timestamp() AS FullPriceSoldOut,
+                       e.starts_at - interval '48 hours' AS ReserveReleasedAt
                 FROM event_counters c JOIN events e ON e.id = c.event_id
                 WHERE c.event_id = @eventId
                 """, change, cancellationToken: cancellation));
-        return halfPriceSoldOut
-            ? new ReserveResult.HalfPriceSoldOut()
-            : new ReserveResult.FullPriceSoldOut(reserveReleasedAt);
+            if (limits.HalfPriceSoldOut) return new ReserveResult.HalfPriceSoldOut();
+            if (limits.FullPriceSoldOut) return new ReserveResult.FullPriceSoldOut(limits.ReserveReleasedAt);
+        }
 
         int Added(PriceType type) =>
             choices.Count(choice => choice.PriceType == type) - taken.Count(seat => seat.ExpiredType == type);
@@ -237,6 +256,8 @@ public sealed class ReservationStore(NpgsqlDataSource database, IOptions<Reserva
     private sealed record Sale(DateTime OpensAt, bool HasOpened, bool HasClosed);
 
     private sealed record NewOrder(Guid Id, DateTime ExpiresAt);
+
+    private sealed record Limits(bool HalfPriceSoldOut, bool FullPriceSoldOut, DateTime ReserveReleasedAt);
 
     private sealed record TakenSeat(Guid SeatId, PriceType? ExpiredType);
 }

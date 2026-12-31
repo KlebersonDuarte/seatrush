@@ -12,7 +12,7 @@ internal static class OrderEnding
         var status = await connection.QuerySingleAsync<string>(new CommandDefinition("""
             SELECT status FROM orders WHERE id = @orderId FOR UPDATE
             """, new { orderId }, cancellationToken: cancellation));
-        if (status is "paying") return false;
+        if (status is "paying" or "paid") return false;
         if (status is "reserved") await EndAsync(connection, orderId, "released", cancellation);
         await transaction.CommitAsync(CancellationToken.None);
         return true;
@@ -21,10 +21,11 @@ internal static class OrderEnding
     public static async Task ExpireAsync(NpgsqlConnection connection, Guid orderId, CancellationToken cancellation)
     {
         await using var transaction = await connection.BeginTransactionAsync(cancellation);
-        var open = await connection.ExecuteScalarAsync<bool>(new CommandDefinition("""
-            SELECT status IN ('reserved', 'paying') FROM orders WHERE id = @orderId FOR UPDATE
+        var overdue = await connection.ExecuteScalarAsync<bool>(new CommandDefinition("""
+            SELECT status IN ('reserved', 'paying') AND expires_at <= statement_timestamp()
+            FROM orders WHERE id = @orderId FOR UPDATE
             """, new { orderId }, cancellationToken: cancellation));
-        if (!open) return;
+        if (!overdue) return;
 
         // The worker may hold the message while RabbitMQ is slow, so it is waited for before any seat is locked.
         await connection.ExecuteAsync(new CommandDefinition("""

@@ -13,8 +13,8 @@ public sealed class PersonalDataEraser(OrderStore orders, ILogger<PersonalDataEr
         {
             try
             {
-                var erased = await orders.ErasePersonalDataAsync(stopping);
-                if (erased > 0) logger.LogInformation("Personal data erased from {Count} old orders.", erased);
+                while (await orders.ErasePersonalDataAsync(stopping) is var erased and > 0)
+                    logger.LogInformation("Personal data erased from {Count} old orders.", erased);
             }
             catch (Exception exception) when (!stopping.IsCancellationRequested)
             {
