@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type APIRequestContext, expect, type Page } from '@playwright/test';
+import { type APIRequestContext, expect, type Page, test } from '@playwright/test';
 import type { MapSeat } from '@/lib/types';
 
 export const ON_SALE = '0e000000-0000-4000-8000-000000000001';
@@ -10,7 +10,12 @@ export const reserveButton = (page: Page) => page.getByRole('button', { name: /^
 
 export async function findFreeSeats(request: APIRequestContext, area: string, row: string, count: number) {
   const seats: MapSeat[] = await (await request.get(`/api/v1/events/${ON_SALE}/seats`)).json();
-  const free = seats.filter((seat) => seat.area === area && seat.row === row && seat.status === 'available');
+  const { parallelIndex, config } = test.info();
+  const inRow = seats.filter((seat) => seat.area === area && seat.row === row);
+  const share = Math.floor(inRow.length / config.workers);
+  const free = inRow
+    .slice(parallelIndex * share, (parallelIndex + 1) * share)
+    .filter(({ status }) => status === 'available');
   expect(free.length, `free seats in ${area} ${row}`).toBeGreaterThanOrEqual(count);
   return free.slice(0, count);
 }
