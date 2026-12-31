@@ -184,3 +184,40 @@ test('shows the time of the server on a computer with the wrong clock', async ({
   await page.getByRole('button', { name: 'Release seats and choose again' }).click();
   await expect(page.getByRole('heading', { name: 'Midnight Signal' })).toBeVisible();
 });
+
+test('buys with the browser storage blocked', async ({ page, request }) => {
+  await page.addInitScript(() => {
+    for (const storage of ['sessionStorage', 'localStorage'])
+      Object.defineProperty(window, storage, {
+        get() {
+          throw new DOMException('Blocked', 'SecurityError');
+        },
+      });
+  });
+  await reserve(page, await findFreeSeats(request, 'Balcony', 'D', 1));
+  await nameField(page).fill('Marina Synthetic');
+  await pay(page).click();
+  await expect(page.getByRole('heading', { name: 'The seat is yours' })).toBeVisible();
+});
+
+test('does not offer to pay again after going back', async ({ page, request }) => {
+  const seats = await findFreeSeats(request, 'Balcony', 'E', 1);
+  await reserve(page, seats);
+  await nameField(page).fill('Marina Synthetic');
+  await pay(page).click();
+  await expect(page.getByRole('heading', { name: 'The seat is yours' })).toBeVisible();
+  await page.goBack();
+  await expect(pay(page)).toHaveCount(0);
+  await page.goto('/orders');
+  await expect(page.getByText('Paid', { exact: true })).toHaveCount(1);
+});
+
+test('explains that the reservation ended with the session', async ({ page, request }) => {
+  await reserve(page, await findFreeSeats(request, 'Balcony', 'E', 1));
+  await page.context().clearCookies();
+  await nameField(page).fill('Marina Synthetic');
+  await pay(page).click();
+  await expect(page.getByRole('heading', { name: 'The light went out' })).toBeVisible();
+  await page.getByRole('link', { name: 'Choose seats' }).click();
+  await expect(page.getByRole('heading', { name: 'Midnight Signal' })).toBeVisible();
+});
