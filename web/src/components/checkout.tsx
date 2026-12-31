@@ -1,0 +1,206 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { type SubmitEvent, useCallback, useEffect, useState } from 'react';
+import { api, hasCode, messageOf } from '@/lib/api';
+import { formatMoment, formatMoney } from '@/lib/format';
+import { seatName } from '@/lib/room';
+import { paymentKey } from '@/lib/tab-storage';
+import type { EventDetails, PaymentScenario, PriceType, Reservation } from '@/lib/types';
+import { useCountdown, useReturn } from '@/lib/use-time';
+import { Fader } from './fader';
+import { MessagePage } from './message-page';
+import { type Message, Notice } from './notice';
+
+const RESERVATION_TIME = 300;
+
+export const PRICE_NAMES: Record<PriceType, string> = {
+  full: 'Full price',
+  half: 'Half price',
+  senior: 'Senior',
+};
+
+const SCENARIOS: [PaymentScenario, string, string][] = [
+  ['approve', 'Approve', 'The tickets arrive in a moment.'],
+  ['decline', 'Decline', 'You can try again while the light is on.'],
+  ['repeat', 'Answer several times', 'You are still charged only once.'],
+  ['late', 'Answer too late', 'The seats go back on sale and the money is returned.'],
+  ['silent', 'Never answer', 'The seats go back on sale when the time ends.'],
+];
+
+export function Checkout({ event }: { event: EventDetails }) {
+  const router = useRouter();
+  const [reservation, setReservation] = useState<Reservation | null | undefined>(undefined);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [isPaying, setIsPaying] = useState(false);
+
+  const read = useCallback(async () => {
+    try {
+      const current = await api.readReservation(event.id);
+      if (current?.status === 'paying') router.replace(`/orders/${current.id}`);
+      else setReservation(current);
+    } catch (error) {
+      setMessage({ text: messageOf(error), isProblem: true });
+    }
+  }, [event.id, router]);
+
+  useEffect(() => void read(), [read]);
+  useReturn(read);
+  const left = useCountdown(reservation ?? null, read);
+
+  if (reservation === undefined)
+    return (
+      <div className="px-4 pt-10 sm:px-8">
+        <h1 className="title-big">Payment</h1>
+        <div className="mt-6 max-w-xl space-y-4">
+          <Notice message={message} />
+          {message ? (
+            <button type="button" className="button button-main" onClick={read}>
+              Try again
+            </button>
+          ) : (
+            <p className="animate-breathe text-mist">Looking for your seats</p>
+          )}
+        </div>
+      </div>
+    );
+
+  if (reservation === null)
+    return (
+      <MessagePage title="The light went out">
+        <p>
+          You have no seats reserved for {event.name}. If the time ended, they are free for everyone again.
+        </p>
+        <Link href={`/events/${event.id}`} className="button button-main">
+          Choose seats
+        </Link>
+      </MessagePage>
+    );
+
+  const pay = async (submit: SubmitEvent<HTMLFormElement>) => {
+    submit.preventDefault();
+    if (isPaying) return;
+    const data = new FormData(submit.currentTarget);
+    const name = String(data.get('name')).trim();
+    if (!name) return setMessage({ text: 'Type the name that goes on the tickets.', isProblem: true });
+    setIsPaying(true);
+    setMessage(null);
+    try {
+      const key = paymentKey(reservation.id);
+      const order = await api.pay(event.id, key, name, data.get('scenario') as PaymentScenario);
+      router.push(`/orders/${order.id}`);
+    } catch (error) {
+      setIsPaying(false);
+      if (hasCode(error, 'payment_in_progress')) return router.push(`/orders/${reservation.id}`);
+      if (hasCode(error, 'reservation_expired', 'not_found', 'buyer_session_required'))
+        return setReservation(null);
+      setMessage({ text: messageOf(error), isProblem: true });
+    }
+  };
+
+  const release = async () => {
+    setIsPaying(true);
+    try {
+      await api.release(event.id);
+      router.push(`/events/${event.id}`);
+    } catch (error) {
+      setIsPaying(false);
+      setMessage({ text: messageOf(error), isProblem: true });
+      await read();
+    }
+  };
+
+  const hasDiscount = reservation.seats.some(({ priceType }) => priceType !== 'full');
+
+  return (
+    <form
+      onSubmit={pay}
+      className="flex flex-col gap-x-12 gap-y-6 px-4 sm:px-8 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:grid-rows-[auto_1fr] lg:pt-6"
+    >
+      <div className="sticky top-0 z-10 -mx-4 bg-house px-4 py-3 sm:-mx-8 sm:px-8 lg:static lg:col-start-2 lg:mx-0 lg:p-0">
+        <Fader left={left} total={RESERVATION_TIME} label="The light goes out in" />
+      </div>
+      <div className="min-w-0 space-y-7 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+        <header>
+          <h1 className="title-big">Pay for your seats</h1>
+          <p className="mt-2 text-mist">
+            {event.name}, {formatMoment(event.startsAt)}
+          </p>
+        </header>
+        <label className="block max-w-xl">
+          <span className="font-bold">Name on the tickets</span>
+          <input name="name" className="field mt-1" required maxLength={100} autoComplete="name" />
+          <span className="text-mist text-sm">This is a demonstration, so an invented name works.</span>
+        </label>
+        {hasDiscount && (
+          <label className="flex max-w-xl items-start gap-3 border-tungsten border-l-4 bg-pit p-4">
+            <input type="checkbox" required className="mt-1 size-5 shrink-0 accent-tungsten" />
+            <span>
+              I declare that the people in these seats have the right to the discount and will show the proof
+              at the door.
+            </span>
+          </label>
+        )}
+        <fieldset>
+          <legend className="font-bold">How should the simulated bank answer?</legend>
+          <p className="text-mist text-sm">
+            No real money is involved. Each answer shows how the site reacts.
+          </p>
+          <div className="mt-3 grid max-w-3xl gap-2 sm:grid-cols-2">
+            {SCENARIOS.map(([value, name, result], index) => (
+              <label
+                key={value}
+                className="flex cursor-pointer items-start gap-3 rounded-sm bg-velvet/20 p-3 transition-colors hover:bg-velvet/40 has-checked:bg-velvet/40 has-checked:outline-2 has-checked:outline-tungsten"
+              >
+                <input
+                  type="radio"
+                  name="scenario"
+                  value={value}
+                  defaultChecked={index === 0}
+                  className="mt-1 size-5 shrink-0 accent-tungsten"
+                />
+                <span>
+                  <span className="block font-bold">{name}</span>
+                  <span className="text-mist text-sm">{result}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+
+      <aside
+        aria-label="Purchase"
+        className="min-w-0 space-y-6 rounded-lg lg:col-start-2 lg:self-start bg-velvet/20 p-5 sm:p-6"
+      >
+        <ul className="space-y-2">
+          {reservation.seats.map((seat) => (
+            <li key={seat.seatId} className="flex flex-wrap items-baseline justify-between gap-x-4">
+              <span className="font-bold font-display text-2xl">{seatName(seat)}</span>
+              <span className="text-mist">
+                {PRICE_NAMES[seat.priceType]}{' '}
+                <span className="text-haze">{formatMoney(seat.priceCents)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="flex flex-wrap items-baseline justify-between gap-x-4">
+          <span>Total</span>
+          <span className="font-black font-display text-4xl tabular-nums">
+            {formatMoney(reservation.totalCents)}
+          </span>
+        </p>
+        <Notice message={message} />
+        <div className="grid gap-3">
+          <button type="submit" className="button button-main" disabled={isPaying}>
+            {isPaying ? 'Sending the payment' : `Pay ${formatMoney(reservation.totalCents)}`}
+          </button>
+          <button type="button" className="button button-quiet" disabled={isPaying} onClick={release}>
+            Release seats and choose again
+          </button>
+        </div>
+      </aside>
+    </form>
+  );
+}
