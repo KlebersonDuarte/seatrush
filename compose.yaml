@@ -63,6 +63,23 @@ services:
     mem_limit: 256m
     restart: unless-stopped
 
+  web:
+    build: web
+    image: seatrush-web
+    environment:
+      API_URL: http://api:8080
+    ports:
+      - 127.0.0.1:4101:3000
+    depends_on:
+      api:
+        condition: service_started
+    read_only: true
+    tmpfs: [/app/.next/cache]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    restart: unless-stopped
+
   worker:
     build:
       context: .

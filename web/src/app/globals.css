@@ -1,0 +1,256 @@
+@import "tailwindcss";
+
+@theme {
+  --color-*: initial;
+  --color-house: #0e3038;
+  --color-pit: #071d23;
+  --color-velvet: #2f7278;
+  --color-velvet-edge: #5fa3a6;
+  --color-tungsten: #ffb454;
+  --color-tungsten-deep: #d98b2b;
+  --color-phone: #cfefff;
+  --color-haze: #eaf3ee;
+  --color-mist: #a9c8c5;
+  --color-tally: #ff7a6b;
+  --color-stock: #ffe6bf;
+  --font-display: "Big Shoulders Variable", "Arial Narrow", sans-serif;
+  --font-sans: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
+  --animate-enter: enter 240ms ease-out;
+  --animate-rise: rise 220ms ease-out;
+  --animate-row: light-up 420ms ease-out backwards;
+  --animate-beam: beam 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-breathe: breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+@keyframes light-up {
+  from {
+    opacity: 0.08;
+  }
+}
+
+@keyframes beam {
+  from {
+    opacity: 0;
+    scale: 1 0;
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-house);
+    scrollbar-color: var(--color-velvet) transparent;
+  }
+
+  body {
+    min-height: 100dvh;
+    font-family: var(--font-sans);
+    color: var(--color-haze);
+    line-height: 1.5;
+    overflow-wrap: break-word;
+  }
+
+  html,
+  [class*="overflow-"] {
+    scrollbar-width: thin;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 800;
+    line-height: 0.98;
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-phone);
+    outline-offset: 3px;
+  }
+
+  button:not(:disabled),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+}
+
+@utility title-huge {
+  font-size: min(3.75rem, 17vw);
+
+  @media (width >= 40rem) {
+    font-size: min(6rem, 12vw);
+  }
+}
+
+@utility title-big {
+  font-size: min(3rem, 15vw);
+
+  @media (width >= 40rem) {
+    font-size: min(3.75rem, 10vw);
+  }
+}
+
+@utility button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
+  border-radius: 4px;
+  font-weight: 700;
+  text-align: center;
+  transition:
+    background-color 160ms,
+    color 160ms,
+    scale 120ms;
+
+  &:active:not(:disabled) {
+    scale: 0.97;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+}
+
+@utility button-main {
+  background: var(--color-tungsten);
+  color: var(--color-pit);
+
+  &:hover:not(:disabled) {
+    background: var(--color-stock);
+  }
+}
+
+@utility button-quiet {
+  background: color-mix(in srgb, var(--color-velvet) 45%, transparent);
+
+  &:hover:not(:disabled) {
+    background: var(--color-velvet);
+  }
+}
+
+@utility text-link {
+  color: var(--color-phone);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+
+  &:hover {
+    color: var(--color-tungsten);
+  }
+}
+
+@utility field {
+  min-height: 2.75rem;
+  width: 100%;
+  border: 1px solid var(--color-velvet-edge);
+  border-radius: 4px;
+  background: var(--color-pit);
+  padding: 0.5rem 0.75rem;
+  color: var(--color-haze);
+}
+
+.beam {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.seat:focus {
+  outline: none;
+}
+
+.seat .ring {
+  opacity: 0;
+}
+
+.seat:focus-visible .ring {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .seat[data-state="free"]:hover .shape {
+    filter: brightness(1.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.ticket {
+  --notch: 0.7rem;
+  background: var(--color-stock);
+  border-radius: 6px;
+  mask:
+    radial-gradient(circle at 0 50%, transparent var(--notch), #000 calc(var(--notch) + 0.5px)),
+    radial-gradient(circle at 100% 50%, transparent var(--notch), #000 calc(var(--notch) + 0.5px));
+  mask-composite: intersect;
+}
+
+.dialog {
+  opacity: 0;
+  translate: 0 12px;
+  transition:
+    opacity 180ms,
+    translate 180ms,
+    overlay 180ms allow-discrete,
+    display 180ms allow-discrete;
+
+  &::backdrop {
+    background: rgb(7 29 35 / 0);
+    transition:
+      background-color 180ms,
+      overlay 180ms allow-discrete,
+      display 180ms allow-discrete;
+  }
+
+  &[open] {
+    opacity: 1;
+    translate: 0 0;
+
+    &::backdrop {
+      background: rgb(7 29 35 / 0.8);
+    }
+  }
+}
+
+@starting-style {
+  .dialog[open] {
+    opacity: 0;
+    translate: 0 12px;
+  }
+
+  .dialog[open]::backdrop {
+    background: rgb(7 29 35 / 0);
+  }
+}
