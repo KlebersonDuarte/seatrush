@@ -60,17 +60,20 @@ public sealed class DatabaseTests(ApiFixture fixture)
             INSERT INTO schemaversions (scriptname, applied)
             VALUES ('SeatRush.Api.Database.Scripts.0001_seats.sql', now());
             """);
-        await DatabaseSetup.AddDemonstrationAsync(connection);
         await database.ExecuteAsync("""
+            INSERT INTO rooms (id, name, city) VALUES (gen_random_uuid(), 'Old room', 'Test city');
+            INSERT INTO events (id, room_id, name, sales_open_at, starts_at)
+            SELECT id, id, 'Old event', now(), now() + interval '1 day' FROM rooms;
             INSERT INTO orders (event_id, buyer_hash, status, total_cents, created_at, expires_at)
-            SELECT id, sha256('buyer'), 'reserved', 100, now(), now() + interval '5 minutes' FROM events LIMIT 1
+            SELECT id, sha256('buyer'), 'reserved', 100, now(), now() + interval '5 minutes' FROM events
             """);
 
         DatabaseSetup.Migrate(connection);
 
-        Assert.Equal((3L, 1L), await database.QuerySingleAsync<(long, long)>("""
+        Assert.Equal((4L, 1L, "beams"), await database.QuerySingleAsync<(long, long, string)>("""
             SELECT (SELECT count(*) FROM schemaversions),
-                   (SELECT count(*) FROM orders WHERE status = 'reserved' AND access_code IS NOT NULL)
+                   (SELECT count(*) FROM orders WHERE status = 'reserved' AND access_code IS NOT NULL),
+                   (SELECT artwork FROM events)
             """));
     }
 

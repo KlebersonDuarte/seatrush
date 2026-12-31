@@ -9,10 +9,10 @@ public enum PaymentStatus { Requested, Approved, Declined, NotSent, Refunding, R
 public sealed record OrderAccess(Buyer? Buyer, Guid? Code);
 
 public sealed record OrderSummary(
-    Guid Id, Guid EventId, string EventName, DateTime StartsAt, OrderStatus Status, int TotalCents, int Seats);
+    Guid Id, Guid EventId, string EventName, string Artwork, DateTime StartsAt, OrderStatus Status, int TotalCents, int Seats);
 
 public sealed record OrderDetails(
-    Guid Id, Guid EventId, string EventName, string Room, string City, DateTime StartsAt, OrderStatus Status,
+    Guid Id, Guid EventId, string EventName, string Artwork, string Room, string City, DateTime StartsAt, OrderStatus Status,
     string? BuyerName, int TotalCents, DateTime ExpiresAt, int SecondsLeft, DateTime? PaidAt, DateTime? CancelUntil,
     Guid AccessCode, PaymentStatus? PaymentStatus)
 {

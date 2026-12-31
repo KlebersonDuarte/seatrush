@@ -8,11 +8,11 @@ public enum SaleStatus { Scheduled, OnSale, Closed }
 public enum SeatStatus { Available, Held, Sold }
 
 public sealed record EventSummary(
-    Guid Id, string Name, string Room, string City, DateTime SalesOpenAt, DateTime StartsAt, SaleStatus Status,
+    Guid Id, string Name, string Artwork, string Room, string City, DateTime SalesOpenAt, DateTime StartsAt, SaleStatus Status,
     int LowestPriceCents, int HighestPriceCents, int TotalTickets, int TicketsLeft);
 
 public sealed record EventDetails(
-    Guid Id, string Name, string Room, string City, DateTime SalesOpenAt, DateTime StartsAt, SaleStatus Status,
+    Guid Id, string Name, string Artwork, string Room, string City, DateTime SalesOpenAt, DateTime StartsAt, SaleStatus Status,
     int TotalTickets, int TicketsLeft, int HalfPriceTickets, int HalfPriceTicketsLeft, DateTime HalfPriceReservedUntil,
     DateTime Now)
 {
@@ -40,7 +40,7 @@ public sealed class EventCatalog(NpgsqlDataSource database)
     {
         await using var connection = await database.OpenConnectionAsync(cancellation);
         return await connection.QueryAsync<EventSummary>(new CommandDefinition($"""
-            SELECT e.id AS Id, e.name AS Name, r.name AS Room, r.city AS City,
+            SELECT e.id AS Id, e.name AS Name, e.artwork AS Artwork, r.name AS Room, r.city AS City,
                    e.sales_open_at AS SalesOpenAt, e.starts_at AS StartsAt, {Status} AS Status,
                    min(p.full_price_cents) / 2 AS LowestPriceCents, max(p.full_price_cents) AS HighestPriceCents,
                    c.public_total AS TotalTickets, c.public_total - c.half_taken - c.general_taken AS TicketsLeft
@@ -58,7 +58,7 @@ public sealed class EventCatalog(NpgsqlDataSource database)
     {
         await using var connection = await database.OpenConnectionAsync(cancellation);
         var details = await connection.QuerySingleOrDefaultAsync<EventDetails>(new CommandDefinition($"""
-            SELECT e.id AS Id, e.name AS Name, r.name AS Room, r.city AS City,
+            SELECT e.id AS Id, e.name AS Name, e.artwork AS Artwork, r.name AS Room, r.city AS City,
                    e.sales_open_at AS SalesOpenAt, e.starts_at AS StartsAt, {Status} AS Status,
                    c.public_total AS TotalTickets, c.public_total - c.half_taken - c.general_taken AS TicketsLeft,
                    c.half_reserved AS HalfPriceTickets,
