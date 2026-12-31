@@ -23,14 +23,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <a href="#main" className="button button-main fixed -top-20 left-4 z-50 focus:top-3">
           Skip to content
         </a>
-        <header className="relative z-10 flex min-h-16 flex-wrap items-center justify-between gap-x-6 px-4 py-2 sm:px-8">
+        <header className="relative z-10 flex min-h-16 flex-wrap items-center justify-between gap-x-4 px-4 py-2 sm:px-8">
           <Link
             href="/"
-            className="font-display font-black text-4xl text-tungsten leading-none hover:text-stock"
+            className="font-display font-black text-4xl text-tungsten leading-none hover:text-stock max-[22rem]:text-3xl"
           >
             SeatRush
           </Link>
-          <nav aria-label="Main" className="flex gap-6 font-bold">
+          <nav aria-label="Main" className="flex gap-5 font-bold sm:gap-6">
             <Link href="/" className="py-2 hover:text-tungsten">
               Events
             </Link>

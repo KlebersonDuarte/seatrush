@@ -12,9 +12,14 @@ export default function PrivacyPage() {
       </p>
       <h2>What is stored</h2>
       <p>
-        When you reserve seats, this site creates one cookie with a random number. It lasts 24 hours and is
-        only used to know which seats are yours. The server keeps a scrambled version of that number, never
-        the original.
+        When you enter a line or reserve seats, this site creates one cookie with a random number. It lasts 24
+        hours and is only used to know which seats are yours. The server keeps a scrambled version of that
+        number, never the original.
+      </p>
+      <p>
+        When you enter a line, the server keeps the same scrambled number, your place and the last moment your
+        page was open. This is erased one hour after the line stops moving. When you go in, a second cookie
+        works as your pass for 10 minutes. Neither of them says who you are.
       </p>
       <p>
         When you pay, the server also stores the name you type, the seats, the price type and the time of the

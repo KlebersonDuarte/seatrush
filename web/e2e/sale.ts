@@ -4,6 +4,7 @@ import type { MapSeat } from '@/lib/types';
 
 export const ON_SALE = '0e000000-0000-4000-8000-000000000001';
 export const SCHEDULED = '0e000000-0000-4000-8000-000000000002';
+export const ONE_AT_A_TIME = '0e000000-0000-4000-8000-0000000000bb';
 
 export const seatOf = (page: Page, seat: MapSeat) => page.locator(`[data-seat="${seat.id}"]`);
 export const reserveButton = (page: Page) => page.getByRole('button', { name: /^Reserve \d/ });
@@ -25,6 +26,7 @@ export async function openMap(page: Page, eventId = ON_SALE) {
   const live = page.waitForEvent('websocket');
   await page.goto(`/events/${eventId}`);
   await (await live).waitForEvent('framereceived');
+  await expect(page.getByText('Checking if there is a line')).toBeHidden();
 }
 
 export const askFor = (page: Page, people: number) =>
@@ -46,9 +48,11 @@ export async function reserve(page: Page, seats: MapSeat[]) {
 }
 
 export class OtherBuyer {
+  private isInside = false;
+
   private constructor(
     private readonly request: APIRequestContext,
-    private readonly cookie: string,
+    private cookie: string,
   ) {}
 
   static async enter(request: APIRequestContext) {
@@ -56,7 +60,22 @@ export class OtherBuyer {
     return new OtherBuyer(request, response.headers()['set-cookie']?.split(';')[0] ?? '');
   }
 
+  async goThroughLine(eventId = ON_SALE) {
+    const line = `/api/v1/events/${eventId}/line`;
+    const headers = { Cookie: this.cookie };
+    expect((await (await this.request.post(line, { headers })).json()).phase).toMatch(/called|inside/);
+    const entry = await this.request.post(`${line}/entry`, { headers });
+    expect(entry.status()).toBe(200);
+    this.cookie += `; ${entry.headers()['set-cookie']?.split(';')[0]}`;
+    this.isInside = true;
+  }
+
+  async leaveLine(eventId = ON_SALE) {
+    await this.request.delete(`/api/v1/events/${eventId}/line`, { headers: { Cookie: this.cookie } });
+  }
+
   async take(seats: MapSeat[]) {
+    if (!this.isInside) await this.goThroughLine();
     const response = await this.request.post(`/api/v1/events/${ON_SALE}/reservation`, {
       headers: { Cookie: this.cookie },
       data: { seats: seats.map(({ id }) => ({ seatId: id, priceType: 'full' })) },

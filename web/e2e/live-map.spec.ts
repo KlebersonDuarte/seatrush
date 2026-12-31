@@ -168,7 +168,8 @@ test('explains problems from the box office without losing the choices', async (
 
 test('lets people look around before the sale opens', async ({ page }) => {
   await openMap(page, SCHEDULED);
-  await expect(page.getByText('The sale opens in')).toBeVisible();
+  await expect(page.getByText('The waiting room opens in')).toBeVisible();
+  await expect(page.getByText('gets a place by a draw')).toBeVisible();
   await page.locator('[data-seat]').last().click();
   await expect(page.locator('[data-state="mine"]')).toHaveCount(0);
   await expect(reserveButton(page)).toHaveCount(0);

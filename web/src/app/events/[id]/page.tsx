@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
-import { SeatPicker } from '@/components/seat-picker';
+import { Entrance } from '@/components/entrance';
 import { readEvent, readSeats } from '@/lib/box-office';
 import { isUuid } from '@/lib/ids';
 
@@ -15,5 +15,5 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function EventPage({ params }: Props) {
   const event = await findEvent((await params).id);
-  return <SeatPicker key={event.id} event={event} seats={await readSeats(event.id)} />;
+  return <Entrance key={event.id} event={event} seats={await readSeats(event.id)} />;
 }

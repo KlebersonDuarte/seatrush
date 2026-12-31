@@ -3,12 +3,13 @@
 import { AnimatePresence, motion } from 'motion/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiProblem, api, hasCode, messageOf } from '@/lib/api';
-import { formatCount, formatMoment, formatMoney, formatWait } from '@/lib/format';
+import { formatClock, formatCount, formatMoment, formatMoney, formatWait } from '@/lib/format';
 import { findBestSeats, findGroupAt, layOutRoom, type PlacedSeat, seatName } from '@/lib/room';
 import { loadChoices, saveChoices } from '@/lib/tab-storage';
 import type { EventDetails, MapSeat, PriceType, Reservation } from '@/lib/types';
+import type { Line } from '@/lib/use-line';
 import { type LiveState, useLiveRoom } from '@/lib/use-live-room';
 import { useCountdown, useReturn } from '@/lib/use-time';
 import { Fader } from './fader';
@@ -27,7 +28,23 @@ const LIVE_NOTICE: Partial<Record<LiveState, string>> = {
   paused: 'The sale is paused for a moment. Your choices are kept, so wait here.',
 };
 
-export function SeatPicker({ event, seats }: { event: EventDetails; seats: MapSeat[] }) {
+type Admission = Extract<Line, { stage: 'checking' | 'inside' | 'not_open' }>;
+
+export function SeatPicker({
+  event,
+  seats,
+  line,
+  problem,
+  onReturn,
+  onTimeOver,
+}: {
+  event: EventDetails;
+  seats: MapSeat[];
+  line: Admission;
+  problem: string | null;
+  onReturn: () => void;
+  onTimeOver: () => void;
+}) {
   const router = useRouter();
   const room = useLiveRoom(event, seats);
   const layout = useMemo(() => layOutRoom(seats, event.areas), [seats, event.areas]);
@@ -113,7 +130,7 @@ export function SeatPicker({ event, seats }: { event: EventDetails; seats: MapSe
   const toggle = (chosen: PlacedSeat) => {
     if (reservation)
       return setMessage({ text: 'Your seats are already reserved. Release them to choose other ones.' });
-    if (event.status !== 'on_sale') return;
+    if (event.status !== 'on_sale' || line.stage !== 'inside') return;
     if (choices.has(chosen.id)) {
       const next = new Map(choices);
       next.delete(chosen.id);
@@ -174,6 +191,7 @@ export function SeatPicker({ event, seats }: { event: EventDetails; seats: MapSe
       change(new Map());
       router.push(`/events/${event.id}/checkout`);
     } catch (error) {
+      if (hasCode(error, 'turn_required')) return onReturn();
       setMessage({ text: explain(error), isProblem: true });
       if (error instanceof ApiProblem && error.details.seatIds) {
         const taken = new Set(error.details.seatIds);
@@ -235,7 +253,7 @@ export function SeatPicker({ event, seats }: { event: EventDetails; seats: MapSe
   }, 0);
   const connection = LIVE_NOTICE[room.state];
   const missing = count - choices.size;
-  const isChoosing = event.status === 'on_sale' && !reservation;
+  const isChoosing = event.status === 'on_sale' && line.stage === 'inside' && !reservation;
 
   return (
     <div
@@ -258,7 +276,11 @@ export function SeatPicker({ event, seats }: { event: EventDetails; seats: MapSe
 
       <section aria-label="Sale" className="min-w-0 lg:col-start-2">
         {event.status === 'scheduled' ? (
-          <Opening event={event} onOpen={() => router.refresh()} />
+          <Opening
+            event={event}
+            waitingRoomAt={line.stage === 'not_open' ? line.opensAt : null}
+            onOpen={line.stage === 'not_open' ? onReturn : () => router.refresh()}
+          />
         ) : event.status === 'closed' ? (
           <p className="text-lg">The sale for this event has ended.</p>
         ) : reservation ? (
@@ -269,8 +291,12 @@ export function SeatPicker({ event, seats }: { event: EventDetails; seats: MapSe
             onRelease={release}
             onEnd={endReservation}
           />
+        ) : line.stage === 'inside' ? (
+          <Party event={event} count={count} onCount={changeCount} onSuggest={suggest}>
+            {line.stay && <Stay stay={line.stay} onEnd={onTimeOver} />}
+          </Party>
         ) : (
-          <Party event={event} count={count} onCount={changeCount} onSuggest={suggest} />
+          <p className="text-lg text-mist">{problem ?? 'Checking if there is a line at the door.'}</p>
         )}
       </section>
 
@@ -347,20 +373,46 @@ function TicketCount({ event, left, halfLeft }: { event: EventDetails; left: num
   );
 }
 
-function Opening({ event, onOpen }: { event: EventDetails; onOpen: () => void }) {
+function Stay({ stay, onEnd }: { stay: { secondsLeft: number }; onEnd: () => void }) {
+  const left = useCountdown(stay, onEnd);
+  return (
+    <p className="text-mist">
+      You are inside. Time to choose:{' '}
+      <span
+        role="timer"
+        className={`font-black font-display text-2xl tabular-nums ${left <= 60 ? 'text-tally' : 'text-haze'}`}
+      >
+        {formatClock(left)}
+      </span>
+    </p>
+  );
+}
+
+function Opening({
+  event,
+  waitingRoomAt,
+  onOpen,
+}: {
+  event: EventDetails;
+  waitingRoomAt: string | null;
+  onOpen: () => void;
+}) {
+  const opensAt = waitingRoomAt ?? event.salesOpenAt;
   const source = useMemo(
-    () => ({ secondsLeft: (Date.parse(event.salesOpenAt) - Date.parse(event.now)) / 1000 }),
-    [event.salesOpenAt, event.now],
+    () => ({ secondsLeft: (Date.parse(opensAt) - Date.parse(event.now)) / 1000 }),
+    [opensAt, event.now],
   );
   const left = useCountdown(source, onOpen);
   return (
     <div>
-      <p className="text-mist">The sale opens in</p>
+      <p className="text-mist">{waitingRoomAt ? 'The waiting room opens in' : 'The sale opens in'}</p>
       <p role="timer" className="font-black font-display text-5xl text-tungsten tabular-nums">
         {formatWait(left)}
       </p>
       <p className="mt-2">
-        {formatMoment(event.salesOpenAt)}. You can look around the room now, and this page opens by itself.
+        {waitingRoomAt
+          ? `The sale opens on ${formatMoment(event.salesOpenAt)}. Everyone in the waiting room at that moment gets a place by a draw.`
+          : `${formatMoment(event.salesOpenAt)}. You can look around the room now, and this page opens by itself.`}
       </p>
     </div>
   );
@@ -371,11 +423,13 @@ function Party({
   count,
   onCount,
   onSuggest,
+  children,
 }: {
   event: EventDetails;
   count: number;
   onCount: (count: number) => void;
   onSuggest: (area: string) => void;
+  children?: ReactNode;
 }) {
   return (
     <form
@@ -385,6 +439,7 @@ function Party({
         onSuggest(String(new FormData(submit.currentTarget).get('area') ?? ''));
       }}
     >
+      {children}
       <fieldset>
         <legend className="font-display text-3xl font-extrabold">How many people are going?</legend>
         <p id="party-help" className="mt-1 text-mist">
