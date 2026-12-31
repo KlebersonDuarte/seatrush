@@ -30,14 +30,45 @@ jobs:
       - run: dotnet build --no-restore -c Release
       - run: dotnet test --solution SeatRush.slnx --no-build -c Release
 
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run check
+      - run: npm test
+
   containers:
     name: Containers
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: docker compose up --build --detach
       - run: sh scripts/smoke-test.sh
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: docker compose exec -T postgres psql -U postgres -d seatrush -v ON_ERROR_STOP=1 < web/e2e/arena.sql
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright install --with-deps chrome
+        working-directory: web
+      - run: npm run e2e
+        working-directory: web
       - if: failure()
         run: docker compose logs --no-color
 
