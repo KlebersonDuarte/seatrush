@@ -9,6 +9,7 @@ using SeatRush.Sales.Orders;
 using SeatRush.Sales.Reservations;
 using Testcontainers.PostgreSql;
 using Testcontainers.RabbitMq;
+using Testcontainers.Redis;
 
 [assembly: AssemblyFixture(typeof(SeatRush.Tests.ApiFixture))]
 
@@ -35,6 +36,10 @@ public sealed class ApiFixture : ITestSystem, IAsyncLifetime
 
     private readonly RabbitMqContainer rabbit = new RabbitMqBuilder("rabbitmq:4.4.2-alpine").Build();
 
+    private readonly RedisContainer redis = CreateRedis();
+
+    public static RedisContainer CreateRedis() => new RedisBuilder("redis:8.12.2-alpine").Build();
+
     public string OwnerConnection => OwnerOf("seatrush");
 
     public string AppConnection => AppOf("seatrush");
@@ -51,20 +56,24 @@ public sealed class ApiFixture : ITestSystem, IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        await Task.WhenAll(postgres.StartAsync(), rabbit.StartAsync());
+        await Task.WhenAll(postgres.StartAsync(), rabbit.StartAsync(), redis.StartAsync());
         DatabaseSetup.Migrate(OwnerConnection);
         Owner = NpgsqlDataSource.Create(OwnerConnection);
         Api = CreateApi();
     }
 
     public WebApplicationFactory<Program> CreateApi(
-        string? connection = null, string holdTime = "00:05:00", string paymentTime = "00:02:00") =>
+        string? connection = null, string holdTime = "00:05:00", string paymentTime = "00:02:00",
+        params (string Name, string Value)[] settings) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
         {
             host.UseEnvironment("Production");
             host.UseSetting("ConnectionStrings:SeatRush", connection ?? AppConnection);
             host.UseSetting("Reservations:HoldTime", holdTime);
             host.UseSetting("Reservations:PaymentTime", paymentTime);
+            host.UseSetting("ConnectionStrings:Redis", redis.GetConnectionString());
+            host.UseSetting("Line:PassKey", "only-for-tests-only-for-tests-only");
+            foreach (var (name, value) in settings) host.UseSetting(name, value);
         });
 
     public HttpClient Visitor(WebApplicationFactory<Program>? api = null) =>
@@ -84,7 +93,8 @@ public sealed class ApiFixture : ITestSystem, IAsyncLifetime
     {
         if (Api is not null) await Api.DisposeAsync();
         if (Owner is not null) await Owner.DisposeAsync();
-        await Task.WhenAll(postgres.DisposeAsync().AsTask(), rabbit.DisposeAsync().AsTask());
+        await Task.WhenAll(
+            postgres.DisposeAsync().AsTask(), rabbit.DisposeAsync().AsTask(), redis.DisposeAsync().AsTask());
     }
 
     public async Task<string> CreateDatabaseAsync(string name)

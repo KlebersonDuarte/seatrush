@@ -11,7 +11,8 @@ public sealed record TestSale(ITestSystem System, Guid EventId, IReadOnlyList<Gu
     public string Path => $"/api/v1/events/{EventId}";
 
     public static async Task<TestSale> CreateAsync(
-        ITestSystem system, int seats, int priceCents = 10_000, string opensIn = "-1 day", string startsIn = "30 days")
+        ITestSystem system, int seats, int priceCents = 10_000, string opensIn = "-1 day", string startsIn = "30 days",
+        int? limit = null)
     {
         var eventId = Guid.CreateVersion7();
         await using var database = await system.Owner.OpenConnectionAsync();
@@ -19,11 +20,11 @@ public sealed record TestSale(ITestSystem System, Guid EventId, IReadOnlyList<Gu
             INSERT INTO rooms (id, name, city) VALUES (@eventId, 'Test room', 'Test city');
             INSERT INTO seats (room_id, area, row_label, number)
             SELECT @eventId, 'Floor', 'A', number FROM generate_series(1, @seats) AS number;
-            INSERT INTO events (id, room_id, name, sales_open_at, starts_at)
-            VALUES (@eventId, @eventId, 'Test event', now() + @opensIn::interval, now() + @startsIn::interval);
+            INSERT INTO events (id, room_id, name, sales_open_at, starts_at, admission_limit)
+            VALUES (@eventId, @eventId, 'Test event', now() + @opensIn::interval, now() + @startsIn::interval, @limit);
             INSERT INTO price_areas (event_id, area, full_price_cents) VALUES (@eventId, 'Floor', @priceCents);
             SELECT create_event_counters(@eventId);
-            """, new { eventId, seats, priceCents, opensIn, startsIn });
+            """, new { eventId, seats, priceCents, opensIn, startsIn, limit });
         var ids = await database.QueryAsync<Guid>(
             "SELECT id FROM seats WHERE room_id = @eventId ORDER BY number", new { eventId });
         return new(system, eventId, ids.AsList());
@@ -95,6 +96,13 @@ public sealed record TestSale(ITestSystem System, Guid EventId, IReadOnlyList<Gu
                 END LOOP;
             END $$
             """);
+    }
+
+    public async Task OpenInAsync(string time)
+    {
+        await using var database = await System.Owner.OpenConnectionAsync();
+        await database.ExecuteAsync(
+            "UPDATE events SET sales_open_at = now() + @time::interval WHERE id = @EventId", new { EventId, time });
     }
 
     public async Task StartEventAsync(string ago = "1 second")

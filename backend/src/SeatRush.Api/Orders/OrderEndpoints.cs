@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using SeatRush.Api.Lines;
 using SeatRush.Api.Reservations;
 using SeatRush.Messages;
 using SeatRush.Sales.Orders;
@@ -40,8 +41,9 @@ public static class OrderEndpoints
     }
 
     private static async Task<IResult> PayAsync(
-        Guid eventId, BuyerSession? session, [FromHeader(Name = "Idempotency-Key")] Guid? idempotencyKey,
-        PayRequest request, PaymentStore payments, OrderStore orders, CancellationToken cancellation)
+        HttpContext context, Guid eventId, BuyerSession? session,
+        [FromHeader(Name = "Idempotency-Key")] Guid? idempotencyKey, PayRequest request, PaymentStore payments,
+        OrderStore orders, LineGate gate, CancellationToken cancellation)
     {
         if (session is null) return BuyerSession.Required();
         if (idempotencyKey is null)
@@ -51,8 +53,10 @@ public static class OrderEndpoints
             return Problems.InvalidRequest($"The name must have from 1 to {LongestName} characters.");
 
         var access = new OrderAccess(session.Buyer, null);
-        return await payments.StartAsync(
-            eventId, session.Buyer, idempotencyKey.Value, name, request.Scenario, cancellation) switch
+        var result = await payments.StartAsync(
+            eventId, session.Buyer, idempotencyKey.Value, name, request.Scenario, cancellation);
+        if (result is PayResult.Started) await gate.LeaveAsync(context, eventId, session.Buyer, CancellationToken.None);
+        return result switch
         {
             PayResult.Started started =>
                 await ShowAsync(started.OrderId, access, orders, StatusCodes.Status202Accepted, cancellation),

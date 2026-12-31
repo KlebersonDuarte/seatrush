@@ -1,0 +1,71 @@
+local waiting, called, inside, seen, order = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5]
+local action, person, hidden_number = ARGV[1], ARGV[2], ARGV[3]
+local opens_at, limit, has_tickets = tonumber(ARGV[4]), tonumber(ARGV[5]), ARGV[6] == '1'
+local early, turn, stay, absence = tonumber(ARGV[7]), tonumber(ARGV[8]), tonumber(ARGV[9]), tonumber(ARGV[10])
+local MOST_CLEANED = 200
+local KEPT_WITHOUT_VISITS = 3600000
+
+local clock = redis.call('TIME')
+local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
+local has_opened = now >= opens_at
+
+local function go_to_the_end(someone)
+    redis.call('ZADD', waiting, redis.call('INCR', order), someone)
+end
+
+redis.call('ZREMRANGEBYSCORE', inside, '-inf', now)
+for _, absent in ipairs(redis.call('ZRANGEBYSCORE', seen, '-inf', now - absence, 'LIMIT', 0, MOST_CLEANED)) do
+    redis.call('ZREM', waiting, absent)
+    redis.call('ZREM', seen, absent)
+end
+for _, late in ipairs(redis.call('ZRANGEBYSCORE', called, '-inf', now, 'LIMIT', 0, MOST_CLEANED)) do
+    redis.call('ZREM', called, late)
+    if redis.call('ZSCORE', seen, late) then go_to_the_end(late) end
+end
+
+local function is_in(place)
+    return redis.call('ZSCORE', place, person)
+end
+
+if action == 'join' and not (is_in(waiting) or is_in(called) or is_in(inside)) then
+    if has_opened then
+        go_to_the_end(person)
+    elseif now >= opens_at - early then
+        redis.call('ZADD', waiting, hidden_number, person)
+    else
+        return {'closed', 0, 0, opens_at - early - now}
+    end
+end
+if is_in(waiting) or is_in(called) then
+    redis.call('ZADD', seen, now, person)
+end
+
+if has_opened and has_tickets then
+    local places = limit - redis.call('ZCARD', inside) - redis.call('ZCARD', called)
+    if places > 0 then
+        local next_people = redis.call('ZPOPMIN', waiting, places)
+        for index = 1, #next_people, 2 do
+            redis.call('ZADD', called, now + turn, next_people[index])
+        end
+    end
+end
+
+if action == 'enter' and is_in(called) then
+    redis.call('ZREM', called, person)
+    redis.call('ZREM', seen, person)
+    redis.call('ZADD', inside, now + stay, person)
+end
+
+for _, key in ipairs(KEYS) do
+    redis.call('PEXPIRE', key, KEPT_WITHOUT_VISITS)
+end
+
+local people = redis.call('ZCARD', waiting)
+local leaves_at = is_in(inside)
+if leaves_at then return {'inside', 0, people, leaves_at - now} end
+local answers_until = is_in(called)
+if answers_until then return {'called', 0, people, answers_until - now} end
+local ahead = redis.call('ZRANK', waiting, person)
+if not ahead then return {'none', 0, people, 0} end
+if not has_opened then return {'early', 0, people, opens_at - now} end
+return {'waiting', ahead + 1, people, 0}

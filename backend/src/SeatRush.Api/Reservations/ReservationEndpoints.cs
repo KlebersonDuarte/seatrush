@@ -1,4 +1,5 @@
 using SeatRush.Api.Events;
+using SeatRush.Api.Lines;
 using SeatRush.Sales.Reservations;
 
 namespace SeatRush.Api.Reservations;
@@ -38,7 +39,8 @@ public static class ReservationEndpoints
     }
 
     private static async Task<IResult> ReserveAsync(
-        Guid eventId, BuyerSession? session, ReserveRequest request, ReservationStore store, CancellationToken cancellation)
+        HttpContext context, Guid eventId, BuyerSession? session, ReserveRequest request, ReservationStore store,
+        LineGate gate, CancellationToken cancellation)
     {
         if (session is null) return BuyerSession.Required();
         var choices = request.Seats.OfType<SeatChoice>().ToList();
@@ -46,6 +48,7 @@ public static class ReservationEndpoints
             return Problems.InvalidRequest($"Choose from 1 to {MostSeats} seats.");
         if (choices.DistinctBy(choice => choice.SeatId).Count() != choices.Count)
             return Problems.InvalidRequest("Each seat can be chosen only once.");
+        if (await gate.FindObstacleAsync(context, eventId, session.Buyer, cancellation) is { } obstacle) return obstacle;
 
         return await store.ReserveAsync(eventId, session.Buyer, choices, cancellation) switch
         {

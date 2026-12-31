@@ -29,7 +29,7 @@ public sealed record BuyerSession(Buyer Buyer)
     public static IResult Required() => Problems.Create(
         StatusCodes.Status401Unauthorized, "buyer_session_required", "Start a buyer session first.");
 
-    private static BuyerSession? Read(HttpContext context)
+    public static BuyerSession? Read(HttpContext context)
     {
         Span<byte> code = stackalloc byte[CodeBytes];
         return context.Request.Cookies[CookieName] is { Length: 43 } value
