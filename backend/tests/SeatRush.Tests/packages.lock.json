@@ -491,15 +491,6 @@
           "Microsoft.Extensions.Primitives": "10.0.16"
         }
       },
-      "Microsoft.Extensions.Options.DataAnnotations": {
-        "type": "Transitive",
-        "resolved": "10.0.16",
-        "contentHash": "4UkBQuNPODff2qjHayaiJgy/QQB2q/t1mHE9NNsqr0IFLeog6mVlveQlAg4CY1yJiXT5VUD6Sj2XH61O7PoCSA==",
-        "dependencies": {
-          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16",
-          "Microsoft.Extensions.Options": "10.0.16"
-        }
-      },
       "Microsoft.Extensions.Primitives": {
         "type": "Transitive",
         "resolved": "10.0.16",
@@ -688,7 +679,7 @@
         "type": "Project",
         "dependencies": {
           "Dapper": "[2.1.100, )",
-          "Microsoft.Extensions.Options.DataAnnotations": "[10.0.16, )",
+          "Microsoft.Extensions.Options.ConfigurationExtensions": "[10.0.16, )",
           "Npgsql": "[10.0.4, )",
           "SeatRush.Messages": "[1.0.0, )",
           "dbup-postgresql": "[7.0.1, )"
