@@ -59,7 +59,7 @@ test('runs a whole sale: publishes, follows, pauses and lets people in again', a
   await organizer.getByLabel('Name of the show').fill('Synthetic Sale');
   await organizer.getByText('Pink moons').click();
   await organizer.getByText('Harbor Theater').first().click();
-  await organizer.getByLabel('The show starts').fill(`${freeDay()}T20:30`);
+  await organizer.getByLabel('The show starts').fill(`${await freeDay(organizer)}T20:30`);
   await organizer.getByLabel('Open the sale right after publishing').check();
   await expect(organizer.getByLabel('The sale opens')).toHaveCount(0);
   await organizer.getByLabel('Full price for Floor').fill('240,50');
@@ -116,7 +116,7 @@ test('changes the opening and removes the event, and who waits is told', async (
   const { id } = await publish(organizer, {
     admissionLimit: 5,
     salesOpenAt: inTwoDays(),
-    startsAt: `${freeDay()}T12:00`,
+    startsAt: `${await freeDay(organizer)}T12:00`,
   });
   await organizer.goto(`/organizer/events/${id}`);
   await page.goto(`/events/${id}`);

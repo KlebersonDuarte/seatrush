@@ -32,11 +32,19 @@ export const test = base.extend<{ organizer: Page }, { session: Session }>({
   },
 });
 
-// Shows in one room keep 4 hours of distance, so each test takes its own day.
-export const freeDay = () => {
-  const days = 30 + Math.floor(Math.random() * 690);
-  return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
-};
+// Shows in one room keep 4 hours of distance, so each test takes a free day and each worker has its own days.
+export async function freeDay(page: Page) {
+  const events: OwnEvent[] = await (await page.request.get('/api/v1/organizer/events')).json();
+  const taken = new Set(events.map(({ startsAt }) => dayOf(new Date(startsAt).getTime() - SAO_PAULO)));
+  const days = Array.from({ length: 345 }, (_, index) =>
+    dayOf(Date.now() + (30 + index * 2 + (base.info().parallelIndex % 2)) * DAY),
+  ).filter((day) => !taken.has(day));
+  return days[Math.floor(Math.random() * days.length)] as string;
+}
+
+const DAY = 86_400_000;
+const SAO_PAULO = 3 * 3_600_000;
+const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);
 
 export async function publish(page: Page, wanted: Partial<NewEvent> = {}): Promise<OwnEvent> {
   const rooms: Room[] = await (await page.request.get('/api/v1/organizer/rooms')).json();
@@ -49,7 +57,7 @@ export async function publish(page: Page, wanted: Partial<NewEvent> = {}): Promi
       artwork: 'moons',
       admissionLimit: null,
       salesOpenAt: null,
-      startsAt: `${freeDay()}T21:00`,
+      startsAt: `${await freeDay(page)}T21:00`,
       prices: room.areas.map(({ area }) => ({ area, fullPriceCents: 10_000 })),
       ...wanted,
     },
@@ -66,4 +74,4 @@ export async function waitForSale(page: Page, id: string) {
     .toBe('on_sale');
 }
 
-export const inTwoDays = () => `${new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)}T10:00`;
+export const inTwoDays = () => `${dayOf(Date.now() + 2 * DAY)}T10:00`;
