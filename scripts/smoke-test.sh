@@ -60,7 +60,20 @@ go_in() {
   expect "$1 buyer inside" 200 "$(status -b "$work/$1" -c "$work/$1" -X POST "$event/line/entry")"
 }
 
+sign_in() {
+  status -c "$work/organizer" -H 'Content-Type: application/json' \
+    -d "{\"username\":\"demo\",\"password\":\"$1\"}" "$api/api/v1/organizer/session"
+}
+
+pause_entry() {
+  status -b "$work/organizer" -X PUT -H 'Content-Type: application/json' -d "{\"paused\":$1}" \
+    "$api/api/v1/organizer/events/0e000000-0000-4000-8000-000000000001/entry"
+}
+
 wait_until_ready
+expect "organizer refused with a wrong password" 401 "$(sign_in 'not the password')"
+expect "organizer signed in" 204 "$(sign_in "${ORGANIZER_PASSWORD:-open-the-stage-door}")"
+expect "organizer events closed to strangers" 401 "$(status "$api/api/v1/organizer/events")"
 status "$event/seats" > /dev/null
 seat=$(grep -o '"id":"[^"]*","area":"[^"]*","row":"[^"]*","number":[0-9]*,"status":"available"' "$work/body" \
   | head -n 1 | cut -d'"' -f4)
@@ -81,11 +94,14 @@ expect "sale paused without the database" 503 "$(status "$event")"
 expect "process alive without the database" 200 "$(status "$api/health/live")"
 docker compose start postgres > /dev/null 2>&1
 wait_until_ready
+expect "organizer still signed in after the outage" 200 "$(status -b "$work/organizer" "$api/api/v1/organizer/events")"
 expect "reservation kept after the outage" 200 "$(status -b "$work/first" "$event/reservation")"
 
 expect "reservation released" 204 "$(status -b "$work/first" -X DELETE "$event/reservation")"
 
 docker compose stop redis > /dev/null 2>&1
+expect "entry paused without Redis" 204 "$(pause_entry true)"
+expect "entry resumed without Redis" 204 "$(pause_entry false)"
 expect "nobody new enters without Redis" 503 "$(status -b "$work/first" -X POST "$event/line")"
 expect "whoever is inside continues without Redis" 201 "$(reserve second)"
 docker compose start redis > /dev/null 2>&1

@@ -47,6 +47,7 @@ services:
     command: [migrate, --demo]
     environment:
       ConnectionStrings__SeatRush: Host=postgres;Database=seatrush;Username=seatrush_owner;Password=${OWNER_PASSWORD:-local-only}
+      Organizer__Password: ${ORGANIZER_PASSWORD:-open-the-stage-door}
     depends_on:
       postgres:
         condition: service_healthy
