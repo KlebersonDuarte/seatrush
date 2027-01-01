@@ -334,6 +334,22 @@ public sealed class LineTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task A_slow_moment_of_Redis_is_a_short_wait_and_not_an_error()
+    {
+        await using var redis = ApiFixture.CreateRedis();
+        await redis.StartAsync();
+        await using var api = fixture.CreateApi(settings: [("ConnectionStrings:Redis", redis.GetConnectionString())]);
+        var sale = await TestSale.CreateAsync(fixture, seats: 2, limit: 1);
+        var buyer = await fixture.BuyerAsync(api);
+        await sale.JoinAsync(buyer);
+
+        await redis.ExecAsync(["redis-cli", "CLIENT", "PAUSE", "1700", "ALL"]);
+        var place = await sale.JoinAsync(buyer);
+
+        Assert.Equal(LinePhase.Called, place.Phase);
+    }
+
+    [Fact]
     public async Task A_frozen_redis_only_stops_new_entries()
     {
         await using var redis = ApiFixture.CreateRedis();
