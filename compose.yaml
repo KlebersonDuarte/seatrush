@@ -17,6 +17,7 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    stop_grace_period: 1m
     mem_limit: 512m
     restart: unless-stopped
 
