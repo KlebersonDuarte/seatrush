@@ -29,6 +29,12 @@ export default function PrivacyPage() {
         The seats you are still choosing stay in this browser tab and disappear when you close it. There is no
         tracking, advertising or service from another company.
       </p>
+      <h2>Organizers</h2>
+      <p>
+        An organizer has a user name and a password, never an e-mail or a real name. The server keeps only a
+        scrambled version of the password. Signing in creates a cookie that lasts 12 hours or until signing
+        out. Organizers see totals, never the name or the ticket of a buyer.
+      </p>
       <h2>Half price</h2>
       <p>
         You declare that you have the right to the discount. The site does not ask for the reason or a

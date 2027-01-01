@@ -14,7 +14,13 @@ export class ApiProblem extends Error {
   constructor(
     readonly code: string,
     message: string,
-    readonly details: { seatIds?: string[]; reserveReleasedAt?: string; opensAt?: string } = {},
+    readonly details: {
+      seatIds?: string[];
+      reserveReleasedAt?: string;
+      opensAt?: string;
+      field?: string;
+      area?: string;
+    } = {},
   ) {
     super(message);
   }
@@ -48,7 +54,7 @@ async function readProblem(response: Response) {
     : new ApiProblem('unreachable', 'The box office is not answering now. Try again in a moment.');
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await send(path, init);
   if (!response.ok) throw await readProblem(response);
   return (response.status === 204 ? undefined : await response.json()) as T;
@@ -71,7 +77,7 @@ async function withSession<T>(call: () => Promise<T>): Promise<T> {
   });
 }
 
-const post = (body?: unknown, headers: Record<string, string> = {}): RequestInit => ({
+export const post = (body?: unknown, headers: Record<string, string> = {}): RequestInit => ({
   method: 'POST',
   headers: { 'Content-Type': 'application/json', ...headers },
   body: body === undefined ? undefined : JSON.stringify(body),

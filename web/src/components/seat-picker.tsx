@@ -3,7 +3,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { ApiProblem, api, hasCode, messageOf } from '@/lib/api';
 import { formatClock, formatCount, formatMoment, formatMoney, formatWait } from '@/lib/format';
 import { findBestSeats, findGroupAt, layOutRoom, type PlacedSeat, seatName } from '@/lib/room';
@@ -13,7 +13,7 @@ import type { Line } from '@/lib/use-line';
 import { type LiveState, useLiveRoom } from '@/lib/use-live-room';
 import { useCountdown, useReturn } from '@/lib/use-time';
 import { Fader } from './fader';
-import { MessagePage } from './message-page';
+import { RemovedEvent } from './message-page';
 import { type Message, Notice } from './notice';
 import { RoomMap } from './room-map';
 import type { SeatLook } from './seat-shapes';
@@ -27,6 +27,9 @@ const LIVE_NOTICE: Partial<Record<LiveState, string>> = {
   offline: 'Live updates paused. Your choices are kept and the map is read again every few seconds.',
   paused: 'The sale is paused for a moment. Your choices are kept, so wait here.',
 };
+
+const ENTRY_PAUSED =
+  'The organizer paused the sale for a moment. Keep your choices here and reserve them when it returns.';
 
 type Admission = Extract<Line, { stage: 'checking' | 'inside' | 'not_open' }>;
 
@@ -59,6 +62,15 @@ export function SeatPicker({
   const [isBusy, setIsBusy] = useState(false);
   const map = useRef<HTMLElement>(null);
   const { statuses } = room;
+
+  const isOpeningNew = Date.parse(room.salesOpenAt) !== Date.parse(event.salesOpenAt);
+  const readOpening = useEffectEvent(() => {
+    router.refresh();
+    if (line.stage === 'not_open') onReturn();
+  });
+  useEffect(() => {
+    if (isOpeningNew) readOpening();
+  }, [isOpeningNew]);
 
   const readReservation = useCallback(async () => {
     const current = await api.readReservation(event.id).catch(() => undefined);
@@ -237,21 +249,14 @@ export function SeatPicker({
     }
   };
 
-  if (room.state === 'gone')
-    return (
-      <MessagePage title="This event left the program">
-        <p>It was removed while you were here. Nothing was charged.</p>
-        <Link href="/" className="button button-main">
-          See the events
-        </Link>
-      </MessagePage>
-    );
+  if (room.state === 'gone') return <RemovedEvent />;
 
   const total = [...choices].reduce((sum, [id, type]) => {
     const seat = places.get(id);
     return sum + (seat ? priceOf(seat, type) : 0);
   }, 0);
-  const connection = LIVE_NOTICE[room.state];
+  const isPaused = room.entryPaused && !event.hasLine && event.status === 'on_sale' && !reservation;
+  const connection = LIVE_NOTICE[room.state] ?? (isPaused ? ENTRY_PAUSED : undefined);
   const missing = count - choices.size;
   const isChoosing = event.status === 'on_sale' && line.stage === 'inside' && !reservation;
 
@@ -342,7 +347,7 @@ export function SeatPicker({
             <button
               type="button"
               className="button button-ink"
-              disabled={missing > 0 || isBusy}
+              disabled={missing > 0 || isBusy || isPaused}
               onClick={reserve}
             >
               {isBusy

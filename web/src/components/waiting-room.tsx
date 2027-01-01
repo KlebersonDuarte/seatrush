@@ -161,6 +161,8 @@ function explain(place: LinePlace, isOffline: boolean, problem: string | null) {
     };
   if (place.paused)
     return { text: 'The line is paused for a moment. Your place is kept, so wait here.', isProblem: true };
+  if (place.entryPaused && place.phase === 'waiting')
+    return { text: 'The organizer paused the entry for a moment. Your place in the line is kept.' };
   return problem ? { text: problem } : null;
 }
 

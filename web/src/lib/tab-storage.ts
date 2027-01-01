@@ -33,6 +33,11 @@ export function loadChoices(eventId: string): Map<string, PriceType> {
 export const saveChoices = (eventId: string, choices: ReadonlyMap<string, PriceType>) =>
   write(`choices:${eventId}`, choices.size === 0 ? null : JSON.stringify([...choices]));
 
+const DRAFT = 'new-event';
+
+export const loadDraft = () => read(DRAFT);
+export const saveDraft = (draft: string | null) => write(DRAFT, draft);
+
 const keysInMemory = new Map<string, string>();
 
 export function paymentKey(reservationId: string): string {
@@ -49,7 +54,7 @@ export function forgetPaymentKey(reservationId: string) {
 }
 
 // randomUUID only exists on secure addresses, and a phone may open the site by the computer's local address.
-function createKey() {
+export function createKey() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
   bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;

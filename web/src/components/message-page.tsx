@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { PosterArt } from './poster-art';
 
@@ -19,3 +20,12 @@ export function MessagePage({ title, children }: { title: string; children?: Rea
     </section>
   );
 }
+
+export const RemovedEvent = () => (
+  <MessagePage title="This event left the program">
+    <p>It was removed while you were here. Nothing was charged.</p>
+    <Link href="/" className="button button-main">
+      See the events
+    </Link>
+  </MessagePage>
+);

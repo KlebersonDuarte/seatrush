@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import type { EventDetails, MapSeat } from '@/lib/types';
 import { useLine } from '@/lib/use-line';
-import { MessagePage } from './message-page';
+import { MessagePage, RemovedEvent } from './message-page';
 import { SeatPicker } from './seat-picker';
 import { WaitingRoom } from './waiting-room';
 
@@ -22,6 +22,8 @@ export function Entrance({ event, seats }: { event: EventDetails; seats: MapSeat
         onLeave={leave}
       />
     );
+
+  if (line.stage === 'removed') return <RemovedEvent />;
 
   if (line.stage === 'time_over')
     return (

@@ -10,6 +10,7 @@ export const placeOf = (place: Partial<LinePlace>): LinePlace => ({
   secondsLeft: 0,
   soldOut: false,
   paused: false,
+  entryPaused: false,
   ...place,
 });
 
