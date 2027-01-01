@@ -5,6 +5,9 @@ local early, turn, stay, absence = tonumber(ARGV[7]), tonumber(ARGV[8]), tonumbe
 local MOST_CLEANED = 200
 local KEPT_WITHOUT_VISITS = 3600000
 local LONGEST_SILENCE = 5000
+-- Redis saves every write to the disk. With thousands of people visiting each second, only what is getting old is written again.
+local PULSE_INTERVAL = 1000
+local SEEN_INTERVAL = absence / 12
 
 local clock = redis.call('TIME')
 local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
@@ -22,7 +25,8 @@ if now - last_visit > LONGEST_SILENCE then
         redis.call('ZADD', called, now + turn, someone)
     end
 end
-redis.call('HSET', pulse, 'last', now)
+local is_new_pulse = now - last_visit >= PULSE_INTERVAL or redis.call('HEXISTS', pulse, 'last') == 0
+if is_new_pulse then redis.call('HSET', pulse, 'last', now) end
 local resumed = tonumber(redis.call('HGET', pulse, 'resumed') or 0)
 
 redis.call('ZREMRANGEBYSCORE', inside, '-inf', now)
@@ -51,7 +55,8 @@ if action == 'join' and not (is_in(waiting) or is_in(called) or is_in(inside)) t
     end
 end
 if is_in(waiting) or is_in(called) then
-    redis.call('ZADD', seen, now, person)
+    local last_seen = tonumber(is_in(seen) or 0)
+    if now - last_seen >= SEEN_INTERVAL then redis.call('ZADD', seen, now, person) end
 end
 
 if has_opened and can_call then
@@ -71,7 +76,7 @@ if action == 'enter' and is_in(called) then
 end
 
 for _, key in ipairs(KEYS) do
-    redis.call('PEXPIRE', key, KEPT_WITHOUT_VISITS)
+    if is_new_pulse or redis.call('PTTL', key) == -1 then redis.call('PEXPIRE', key, KEPT_WITHOUT_VISITS) end
 end
 
 local people = redis.call('ZCARD', waiting)

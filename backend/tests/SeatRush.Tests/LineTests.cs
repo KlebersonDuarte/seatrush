@@ -334,6 +334,32 @@ public sealed class LineTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task Waiting_in_line_writes_almost_nothing_to_the_disk()
+    {
+        await using var redis = ApiFixture.CreateRedis();
+        await redis.StartAsync();
+        await using var api = fixture.CreateApi(settings: [("ConnectionStrings:Redis", redis.GetConnectionString())]);
+        var sale = await TestSale.CreateAsync(fixture, seats: 10, limit: 1);
+        var buyers = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => fixture.BuyerAsync(api)));
+        foreach (var buyer in buyers) await sale.JoinAsync(buyer);
+        var database = api.Services.GetRequiredService<IConnectionMultiplexer>().GetDatabase();
+        var before = await WritesAsync();
+
+        for (var visit = 0; visit < 10; visit++)
+            await Task.WhenAll(buyers.Select(buyer => sale.LookAsync(buyer)));
+
+        Assert.InRange(await WritesAsync() - before, 0, 40);
+        foreach (var part in new[] { "waiting", "called", "seen", "order", "pulse" })
+            Assert.NotNull(await database.KeyTimeToLiveAsync(Key(sale, part)));
+
+        async Task<long> WritesAsync()
+        {
+            var details = (await redis.ExecAsync(["redis-cli", "INFO", "persistence"])).Stdout;
+            return long.Parse(details.Split("rdb_changes_since_last_save:")[1].Split('\n')[0]);
+        }
+    }
+
+    [Fact]
     public async Task A_slow_moment_of_Redis_is_a_short_wait_and_not_an_error()
     {
         await using var redis = ApiFixture.CreateRedis();
