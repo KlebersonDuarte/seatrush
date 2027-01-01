@@ -75,7 +75,7 @@ public sealed class DatabaseTests(ApiFixture fixture)
 
         DatabaseSetup.Migrate(connection);
 
-        Assert.Equal((6L, 1L, "beams"), await database.QuerySingleAsync<(long, long, string)>("""
+        Assert.Equal((7L, 1L, "beams"), await database.QuerySingleAsync<(long, long, string)>("""
             SELECT (SELECT count(*) FROM schemaversions),
                    (SELECT count(*) FROM orders WHERE status = 'reserved' AND access_code IS NOT NULL),
                    (SELECT artwork FROM events)
