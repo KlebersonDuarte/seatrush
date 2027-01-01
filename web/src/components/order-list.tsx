@@ -113,25 +113,23 @@ function OpenOrder() {
   };
 
   return (
-    <form
-      onSubmit={open}
-      inert={!isReady}
-      className="min-w-0 space-y-4 self-start rounded-xl bg-pit p-5 sm:p-6"
-    >
+    <form onSubmit={open} className="min-w-0 space-y-4 self-start rounded-xl bg-pit p-5 sm:p-6">
       <h2 className="text-[min(1.875rem,11vw)]">Bought on another device?</h2>
       <p className="text-mist">Both values are on the purchase page.</p>
-      <label className="block">
-        <span className="font-bold">Order number</span>
-        <input name="order" required autoComplete="off" spellCheck={false} className="field mt-1" />
-      </label>
-      <label className="block">
-        <span className="font-bold">Access code</span>
-        <input name="code" required autoComplete="off" spellCheck={false} className="field mt-1" />
-      </label>
-      <Notice message={message} />
-      <button type="submit" className="button button-quiet">
-        Open order
-      </button>
+      <div className="space-y-4" inert={!isReady}>
+        <label className="block">
+          <span className="font-bold">Order number</span>
+          <input name="order" required autoComplete="off" spellCheck={false} className="field mt-1" />
+        </label>
+        <label className="block">
+          <span className="font-bold">Access code</span>
+          <input name="code" required autoComplete="off" spellCheck={false} className="field mt-1" />
+        </label>
+        <Notice message={message} />
+        <button type="submit" className="button button-quiet">
+          Open order
+        </button>
+      </div>
     </form>
   );
 }

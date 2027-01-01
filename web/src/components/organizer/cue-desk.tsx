@@ -56,7 +56,7 @@ export function CueDesk({ own, cue: reported, salesOpenAt, revenue, sold, isStal
   };
 
   return (
-    <section aria-label="Sale control" inert={!isReady}>
+    <section aria-label="Sale control">
       <div className="flex items-center gap-5">
         <CueLight cue={cue} className="size-24 shrink-0 sm:size-28" />
         <div className="min-w-0" aria-live="polite">
@@ -67,7 +67,7 @@ export function CueDesk({ own, cue: reported, salesOpenAt, revenue, sold, isStal
           </p>
         </div>
       </div>
-      <div className="mt-5 flex flex-wrap gap-3 empty:hidden">
+      <div className="mt-5 flex flex-wrap gap-3 empty:hidden" inert={!isReady}>
         {cue === 'go' && (
           <button
             type="button"

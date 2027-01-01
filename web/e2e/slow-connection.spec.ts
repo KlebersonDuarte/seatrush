@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { expect, type Page, test } from '@playwright/test';
-import { ON_SALE } from './sale';
+import { expect, type Page } from '@playwright/test';
+import { inTwoDays, publish, test } from './organizer';
+import { expectAccessible } from './quality';
+import { ON_SALE, SCHEDULED } from './sale';
 
 async function slowDown(page: Page) {
   await page.route('**/*.js*', async (route) => {
@@ -47,4 +49,18 @@ test('keeps what the organizer types while the page still loads', async ({ page 
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText(/do not match|not right|wrong/i)).toBeVisible();
   await expect(page.getByLabel('User name')).toHaveValue('someone');
+});
+
+test('can be read by everyone before its code arrives', async ({ organizer, page }) => {
+  const { id } = await publish(organizer, { salesOpenAt: inTwoDays() });
+  for (const [screen, paths] of [
+    [page, ['/', `/events/${ON_SALE}`, `/events/${SCHEDULED}`, '/orders', '/organizer/sign-in']],
+    [organizer, ['/organizer', '/organizer/new', `/organizer/events/${id}`]],
+  ] as const) {
+    await screen.route('**/*.js*', (route) => route.abort());
+    for (const path of paths) {
+      await screen.goto(path);
+      await expectAccessible(screen, path);
+    }
+  }
 });

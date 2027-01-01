@@ -267,7 +267,6 @@ export function SeatPicker({
   return (
     <div
       data-page-show={event.artwork}
-      inert={!isReady}
       className="mx-auto grid max-w-[128rem] gap-6 px-4 sm:px-8 md:grid-cols-2 lg:h-[calc(100dvh-4.5rem)] lg:min-h-[52rem] lg:grid-cols-[minmax(0,1fr)_25rem] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto] lg:gap-x-8 lg:gap-y-5 xl:grid-cols-[minmax(0,1fr)_29rem]"
     >
       <ShowBanner
