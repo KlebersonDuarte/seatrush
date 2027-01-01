@@ -90,14 +90,14 @@ public sealed class DisputeTests(ApiFixture fixture)
     {
         var sale = await TestSale.CreateAsync(fixture, seats: 10);
         (await sale.ReserveAsync(await fixture.BuyerAsync(), "half", 0, 1, 2)).EnsureSuccessStatusCode();
-        var buyers = await fixture.BuyersAsync(3);
         using var time = new CancellationTokenSource(TimeSpan.FromSeconds(4));
         var refusals = new ConcurrentDictionary<string, int>();
 
-        await Task.WhenAll(buyers.Select(async (buyer, index) =>
+        await Task.WhenAll(Enumerable.Range(0, 3).Select(async index =>
         {
             while (!time.IsCancellationRequested)
             {
+                using var buyer = await fixture.BuyerAsync();
                 var response = await buyer.PostAsJsonAsync($"{sale.Path}/reservation", new
                 {
                     seats = new[]
@@ -107,7 +107,7 @@ public sealed class DisputeTests(ApiFixture fixture)
                     }
                 });
                 if (response.StatusCode is HttpStatusCode.Created)
-                    await buyer.DeleteAsync($"{sale.Path}/reservation");
+                    (await buyer.DeleteAsync($"{sale.Path}/reservation")).EnsureSuccessStatusCode();
                 else
                     refusals.AddOrUpdate((await response.Content.ReadFromJsonAsync<JsonElement>())
                         .GetProperty("code").GetString()!, 1, (_, count) => count + 1);

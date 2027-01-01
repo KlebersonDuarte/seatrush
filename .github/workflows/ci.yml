@@ -62,7 +62,7 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: docker compose exec -T postgres psql -U postgres -d seatrush -v ON_ERROR_STOP=1 < web/e2e/arena.sql
+      - run: docker compose exec -T postgres psql -U postgres -d seatrush -v ON_ERROR_STOP=1 < web/e2e/prepare.sql
       - run: npm ci
         working-directory: web
       - run: npx playwright install --with-deps chrome

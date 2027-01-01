@@ -1,4 +1,12 @@
-import type { MapSeat, OrderDetails, OrderSummary, PaymentScenario, PriceType, Reservation } from './types';
+import type {
+  LinePlace,
+  MapSeat,
+  OrderDetails,
+  OrderSummary,
+  PaymentScenario,
+  PriceType,
+  Reservation,
+} from './types';
 
 const PATIENCE = 15_000;
 
@@ -78,6 +86,12 @@ const codeHeader = (code?: string): Record<string, string> => (code ? { 'Order-C
 
 export const api = {
   readSeats: (eventId: string) => request<MapSeat[]>(`/events/${eventId}/seats`),
+
+  joinLine: (eventId: string) => withSession(() => request<LinePlace>(`/events/${eventId}/line`, post())),
+
+  enter: (eventId: string) => request<LinePlace>(`/events/${eventId}/line/entry`, post()),
+
+  leaveLine: (eventId: string) => request<void>(`/events/${eventId}/line`, { method: 'DELETE' }),
 
   readReservation: (eventId: string) =>
     request<Reservation>(`/events/${eventId}/reservation`).catch(nothingWhenMissing),

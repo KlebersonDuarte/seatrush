@@ -14,10 +14,13 @@ public sealed record EventSummary(
 public sealed record EventDetails(
     Guid Id, string Name, string Artwork, string Room, string City, DateTime SalesOpenAt, DateTime StartsAt, SaleStatus Status,
     int TotalTickets, int TicketsLeft, int HalfPriceTickets, int HalfPriceTicketsLeft, DateTime HalfPriceReservedUntil,
-    DateTime Now)
+    bool HasLine, DateTime Now)
 {
     public IReadOnlyList<PriceArea> Areas { get; init; } = [];
 }
+
+// Without a limit the event has no line.
+public sealed record Doors(int? Limit, DateTime OpensAt, bool HasOpened, bool HasClosed, bool HasTickets);
 
 public sealed record PriceArea(string Area, int FullPriceCents, int HalfPriceCents);
 
@@ -65,7 +68,7 @@ public sealed class EventCatalog(NpgsqlDataSource database)
                    least(c.half_reserved - c.half_taken, c.public_total - c.half_taken - c.general_taken)
                        AS HalfPriceTicketsLeft,
                    e.starts_at - interval '48 hours' AS HalfPriceReservedUntil,
-                   statement_timestamp() AS Now
+                   e.admission_limit IS NOT NULL AS HasLine, statement_timestamp() AS Now
             FROM events e
             JOIN rooms r ON r.id = e.room_id
             JOIN event_counters c ON c.event_id = e.id
@@ -80,6 +83,19 @@ public sealed class EventCatalog(NpgsqlDataSource database)
             ORDER BY full_price_cents DESC, area
             """, new { eventId }, cancellationToken: cancellation));
         return details with { Areas = areas.AsList() };
+    }
+
+    public async Task<Doors?> FindDoorsAsync(Guid eventId, CancellationToken cancellation)
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellation);
+        return await connection.QuerySingleOrDefaultAsync<Doors>(new CommandDefinition("""
+            SELECT e.admission_limit AS Limit, e.sales_open_at AS OpensAt,
+                   e.sales_open_at <= statement_timestamp() AS HasOpened,
+                   e.starts_at <= statement_timestamp() AS HasClosed,
+                   c.public_total > c.half_taken + c.general_taken AS HasTickets
+            FROM events e JOIN event_counters c ON c.event_id = e.id
+            WHERE e.id = @eventId
+            """, new { eventId }, cancellationToken: cancellation));
     }
 
     public async Task<IReadOnlyList<MapSeat>> ReadMapAsync(Guid eventId, CancellationToken cancellation)

@@ -41,6 +41,7 @@ export interface EventDetails {
   halfPriceTickets: number;
   halfPriceTicketsLeft: number;
   halfPriceReservedUntil: string;
+  hasLine: boolean;
   now: string;
   areas: PriceArea[];
 }
@@ -54,6 +55,17 @@ export interface Place {
 export interface MapSeat extends Place {
   id: string;
   status: SeatStatus;
+}
+
+export type LinePhase = 'none' | 'early' | 'waiting' | 'called' | 'inside' | 'ended';
+
+export interface LinePlace {
+  phase: LinePhase;
+  position: number;
+  people: number;
+  secondsLeft: number;
+  soldOut: boolean;
+  paused: boolean;
 }
 
 export interface RoomUpdate {

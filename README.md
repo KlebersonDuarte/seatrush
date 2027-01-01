@@ -2,7 +2,7 @@
 
 Numbered seat ticket sales that survive the opening rush. The main promise: **a seat is never sold twice, whatever fails.**
 
-> In development. Parts 1 to 3 of 7 are ready: seats, reservations, simulated payment, tickets, cancellation and the buyer site with a live map. The virtual queue, the organizer panel and automatic scaling come next. Shows, people and prices are fictitious.
+> In development. Parts 1 to 4 of 7 are ready: seats, reservations, simulated payment, tickets, cancellation, the buyer site with a live map and the virtual line. The organizer panel and automatic scaling come next. Shows, people and prices are fictitious.
 
 ## Run
 
@@ -12,9 +12,17 @@ Docker is the only requirement.
 docker compose up --build --detach
 ```
 
-Open `http://localhost:4101`. There are three demonstration events, and running the command again renews their dates. The API answers at `http://localhost:4100`.
+Open `http://localhost:4101`. There are four demonstration events, and running the command again renews their dates. The API answers at `http://localhost:4100`.
 
 The site is made with Next.js, Tailwind CSS and Motion. The home page is the front of a theater, and every show has its own poster and colors. The map shows the room as the artist sees it, from the stage. You say how many people are going and choose exactly that number of seats.
+
+### See the line move
+
+`Doors at Nine` opens three minutes after the command above and lets in three people at a time. Open its page in the browser and send a synthetic crowd to the same door:
+
+```sh
+node scripts/crowd.mjs 20
+```
 
 | Request | Purpose |
 |---|---|
@@ -22,6 +30,9 @@ The site is made with Next.js, Tailwind CSS and Motion. The home page is the fro
 | `GET /api/v1/events/{id}` | Prices, tickets left and half-price tickets left |
 | `GET /api/v1/events/{id}/seats` | Seat map |
 | `POST /api/v1/buyer-session` | Protected cookie that identifies the buyer |
+| `POST /api/v1/events/{id}/line` | Enter the line, or read the place already held |
+| `GET` and `DELETE /api/v1/events/{id}/line` | Read or give up the place |
+| `POST /api/v1/events/{id}/line/entry` | Go in when called. Returns the pass as a cookie |
 | `POST /api/v1/events/{id}/reservation` | Reserve from 1 to 6 seats for 5 minutes |
 | `GET` and `DELETE /api/v1/events/{id}/reservation` | Read or release the reservation |
 | `POST /api/v1/events/{id}/reservation/payment` | Start the simulated payment. Requires a UUID in `Idempotency-Key` |
@@ -43,7 +54,7 @@ The price type is `full`, `half` or `senior`. Body of a payment:
 
 No money moves and there is no card field. The scenario chooses how the simulator behaves: `approve`, `decline`, `repeat` (answers twice), `late` (answers after the seats were released) or `silent` (never answers).
 
-Errors follow RFC 9457 and carry a stable `code`, such as `seats_taken` or `half_price_sold_out`.
+Errors follow RFC 9457 and carry a stable `code`, such as `seats_taken`, `turn_required` or `half_price_sold_out`.
 
 ## How a seat is protected
 
@@ -52,6 +63,26 @@ Errors follow RFC 9457 and carry a stable `code`, such as `seats_taken` or `half
 - **Expiration does not depend on a timer.** An expired seat can be taken over at once. A background task only puts the counters in order.
 - **Half price.** 40% of the tickets stay reserved for half price until 48 hours before the event, as Brazilian law requires. The count changes in the same transaction as the seats.
 - **Repeating is safe.** A double click or a lost answer returns the same reservation.
+
+## How the line works
+
+```mermaid
+stateDiagram-v2
+    [*] --> Early: arrives up to 1 hour before
+    [*] --> Waiting: arrives after the opening
+    Early --> Waiting: draw at the opening
+    Waiting --> Called: a place inside is free
+    Called --> Inside: goes in within 60 seconds
+    Called --> Waiting: did not go in, moves to the end
+    Inside --> [*]: pays, leaves or 10 minutes pass
+```
+
+- **Arriving first gives no advantage.** Everyone who is there before the opening receives a random order. After it, the order of arrival counts.
+- **The number inside never passes the limit of the event.** One Lua script in Redis moves the whole line in a single step, so several copies of the API cannot let extra people in.
+- **The line does not decide who gets a seat.** It only limits how many people try at the same time. PostgreSQL still decides.
+- **Whoever is inside keeps buying if Redis stops.** The pass is a signed cookie that the API can check alone. Nobody new goes in until Redis returns, and Redis writes the line to disk to restore the places.
+- **An open page holds the place.** Two minutes without the page gives the place to the next person. Time with the whole system stopped does not count. The same browser has a single place, in any number of tabs.
+- **Repeating requests does not help.** Each buyer has 40 requests at once and 4 more per second.
 
 ## How the map stays live
 
@@ -87,19 +118,19 @@ The worker erases the name, the order code and the tickets 30 days after the eve
 
 ## Test
 
-Requires the .NET 10 SDK and Docker. The tests use a real PostgreSQL and a real RabbitMQ.
+Requires the .NET 10 SDK and Docker. The tests use a real PostgreSQL, a real RabbitMQ and a real Redis.
 
 ```sh
 cd backend
 dotnet test --solution SeatRush.slnx
 ```
 
-They include 100 people disputing one seat, overlapping groups, repeated clicks, and approval and expiration at the same time, and a crowd paying while programs restart. With the containers running, `sh scripts/smoke-test.sh` also stops the database and RabbitMQ in the middle of a sale.
+They include 100 people disputing one seat, overlapping groups, repeated clicks, approval and expiration at the same time, 160 people in line through two copies of the API, and a crowd paying while programs restart. With the containers running, `sh scripts/smoke-test.sh` also stops the database, Redis and RabbitMQ in the middle of a sale.
 
 The site needs Node.js 24 and Google Chrome. The browser tests use the running containers and leave a few sold seats behind.
 
 ```sh
-docker compose exec -T postgres psql -U postgres -d seatrush < web/e2e/arena.sql
+docker compose exec -T postgres psql -U postgres -d seatrush < web/e2e/prepare.sql
 cd web
 npm ci
 npm run check
@@ -107,14 +138,15 @@ npm test
 npm run e2e
 ```
 
-They buy tickets on a 320 px phone and with the keyboard alone, measure how fast a change reaches another screen, drop connections and answers, enlarge the text, look for accessibility problems with axe and open a room with 10,000 seats.
+They wait in line and go in when called, buy tickets on a 320 px phone and with the keyboard alone, measure how fast a change reaches another screen, drop connections and answers, enlarge the text, look for accessibility problems with axe and open a room with 10,000 seats.
 
 ## Known limits
 
-- Until the virtual queue arrives, one person can create many sessions and hold many seats.
+- The line knows a browser, not a person. Someone with several browsers has several places in it. A real sale would ask for an account or a document.
+- If Redis loses its data, everyone enters the line again. Reservations and payments are not affected.
 - The sale ends when the event starts. A reservation made before that cannot start a payment afterwards.
 - A payment that never gets an answer stays as `requested` after its order expires. A real provider would need a daily check of these cases.
-- The passwords in `compose.yaml` are only for local use, and the ports only answer on this computer.
+- The passwords and the pass key in `compose.yaml` are only for local use, and the ports only answer on this computer.
 
 ## License
 

@@ -1,5 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <PackageReference Include="StackExchange.Redis" Version="3.6.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Lines/visit.lua" LogicalName="visit.lua" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../SeatRush.Sales/SeatRush.Sales.csproj" />
   </ItemGroup>
 </Project>
