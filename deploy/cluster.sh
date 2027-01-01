@@ -17,7 +17,7 @@ fail() {
 
 usage() {
   cat <<'USAGE'
-Usage: docker compose run --rm cluster <command>
+Usage: docker compose --file deploy/compose.yaml run --rm cluster <command>
 
   up                  create or update the cluster and everything in it
   stop                turn it off and keep the data
@@ -74,6 +74,15 @@ turn_on() {
   esac
   docker update --restart=no "$node" >/dev/null
   read_kubeconfig
+}
+
+# The databases save and close before the cluster goes off. Without this, they would be killed.
+turn_off() {
+  docker exec "$node" systemctl stop kubelet
+  docker exec "$node" sh -c \
+    'crictl ps -q --label io.kubernetes.pod.namespace=seatrush | xargs -r -n 1 -P 20 crictl stop --timeout 60' >/dev/null
+  docker stop --time 20 "$node" >/dev/null
+  say "The cluster is off. The data was kept."
 }
 
 image_id() { docker image inspect -f '{{.Id}}' "seatrush-$1:local" | cut -d: -f2 | cut -c1-12; }
@@ -175,8 +184,7 @@ case "$command" in
   up) up ;;
   stop)
     require_running
-    docker stop --time 90 "$node" >/dev/null
-    say "The cluster is off. The data was kept."
+    turn_off
     ;;
   down)
     kind delete cluster --name "$cluster" --quiet
