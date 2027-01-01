@@ -36,6 +36,8 @@ public sealed class ApiFixture : ITestSystem, IAsyncLifetime
 
     private readonly RabbitMqContainer rabbit = new RabbitMqBuilder("rabbitmq:4.4.2-alpine").Build();
 
+    private readonly SemaphoreSlim brokerInUse = new(1);
+
     private readonly RedisContainer redis = CreateRedis();
 
     public static RedisContainer CreateRedis() => new RedisBuilder("redis:8.12.2-alpine").Build();
@@ -126,9 +128,32 @@ public sealed class ApiFixture : ITestSystem, IAsyncLifetime
     public async Task<string> CreateBrokerAsync(string name)
     {
         var address = new UriBuilder(rabbit.GetConnectionString()) { Path = name };
-        await RabbitAsync("add_vhost", name);
-        await RabbitAsync("set_permissions", "-p", name, address.UserName, ".*", ".*", ".*");
+        await brokerInUse.WaitAsync();
+        try
+        {
+            await RabbitAsync("add_vhost", name);
+            await RabbitAsync("set_permissions", "-p", name, address.UserName, ".*", ".*", ".*");
+        }
+        finally
+        {
+            brokerInUse.Release();
+        }
         return address.Uri.ToString();
+    }
+
+    public async Task WithoutBrokerAsync(Func<Task> action)
+    {
+        await brokerInUse.WaitAsync();
+        try
+        {
+            await RabbitAsync("stop_app");
+            await action();
+        }
+        finally
+        {
+            await RabbitAsync("start_app");
+            brokerInUse.Release();
+        }
     }
 
     public async Task RabbitAsync(params string[] command)

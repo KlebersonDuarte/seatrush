@@ -43,9 +43,8 @@ public sealed class MessageTests(ApiFixture fixture)
     {
         await using var system = await LiveSystem.StartAsync(fixture);
         var sale = await TestSale.CreateAsync(system, seats: 10);
-        await fixture.RabbitAsync("stop_app");
-        TestOrder expired, waiting;
-        try
+        TestOrder expired = null!, waiting = null!;
+        await fixture.WithoutBrokerAsync(async () =>
         {
             expired = await sale.StartPaymentAsync(await system.BuyerAsync(), [0]);
             await sale.MakeOverdueAsync();
@@ -53,11 +52,7 @@ public sealed class MessageTests(ApiFixture fixture)
             waiting = await sale.StartPaymentAsync(await system.BuyerAsync(), [1]);
             await Task.Delay(TimeSpan.FromSeconds(2));
             Assert.Equal(("paying", "requested"), await waiting.StateAsync());
-        }
-        finally
-        {
-            await fixture.RabbitAsync("start_app");
-        }
+        });
 
         await waiting.WaitForAsync("paid", "approved");
         Assert.Equal(("expired", "not_sent"), await expired.StateAsync());
