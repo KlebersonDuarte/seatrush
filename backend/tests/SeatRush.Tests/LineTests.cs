@@ -49,7 +49,8 @@ public sealed class LineTests(ApiFixture fixture)
 
         var drawn = await Task.WhenAll(early.Select(async buyer => (await sale.LookAsync(buyer)).Position));
         Assert.Equal(Enumerable.Range(0, 30), drawn.Order());
-        Assert.NotEqual(Enumerable.Range(0, 30), drawn);
+        // A fair draw of 30 people swaps about 217 of the 435 pairs. Less than 105 or more than 330 is one case in 15,000.
+        Assert.InRange(CountSwappedPairs(drawn), 105, 330);
         Assert.Equal(Enumerable.Range(30, 5), latePositions);
     }
 
@@ -142,6 +143,23 @@ public sealed class LineTests(ApiFixture fixture)
 
         Assert.Equal(0, (await sale.LookAsync(people[3])).People);
         Assert.Equal(LinePhase.None, (await sale.LookAsync(people[0])).Phase);
+        Assert.Equal(LinePhase.None, (await sale.LookAsync(people[1])).Phase);
+    }
+
+    [Fact]
+    public async Task Nobody_loses_the_place_because_the_whole_system_stopped()
+    {
+        await using var api = fixture.CreateApi(settings: [("Line:TurnTime", "00:00:02"), ("Line:AbsenceTime", "00:00:02")]);
+        var sale = await TestSale.CreateAsync(fixture, seats: 10, limit: 1);
+        var people = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => fixture.BuyerAsync(api)));
+        foreach (var person in people) await sale.JoinAsync(person);
+
+        await Task.Delay(TimeSpan.FromSeconds(6));
+
+        Assert.Equal(2, (await sale.LookAsync(people[2])).Position);
+        Assert.Equal(1, (await sale.LookAsync(people[1])).Position);
+        Assert.Equal(LinePhase.Called, (await sale.LookAsync(people[0])).Phase);
+        await sale.WaitForAsync(people[2], LinePhase.Called);
         Assert.Equal(LinePhase.None, (await sale.LookAsync(people[1])).Phase);
     }
 
@@ -351,7 +369,7 @@ public sealed class LineTests(ApiFixture fixture)
         var sale = await TestSale.CreateAsync(fixture, seats: 10, limit: 1);
         var (before, after) = (await fixture.BuyerAsync(), await fixture.BuyerAsync());
         await sale.GoInAsync(before);
-        await Redis.KeyDeleteAsync([.. new[] { "waiting", "called", "inside", "seen", "order" }.Select(part => Key(sale, part))]);
+        await Redis.KeyDeleteAsync([.. new[] { "waiting", "called", "inside", "seen", "order", "pulse" }.Select(part => Key(sale, part))]);
 
         await sale.GoInAsync(after);
 
@@ -367,7 +385,7 @@ public sealed class LineTests(ApiFixture fixture)
         await sale.GoInAsync(await fixture.BuyerAsync());
         await sale.JoinAsync(WithCookies(cookie));
 
-        foreach (var part in new[] { "waiting", "inside", "seen", "order" })
+        foreach (var part in new[] { "waiting", "inside", "seen", "order", "pulse" })
             Assert.InRange(
                 (await Redis.KeyTimeToLiveAsync(Key(sale, part)))!.Value, TimeSpan.FromMinutes(59), TimeSpan.FromHours(1));
         var stored = (string)(await Redis.SortedSetRangeByRankAsync(Key(sale, "waiting"))).Single()!;
@@ -417,6 +435,9 @@ public sealed class LineTests(ApiFixture fixture)
         client.DefaultRequestHeaders.Add("Cookie", string.Join("; ", cookies));
         return client;
     }
+
+    private static int CountSwappedPairs(IReadOnlyList<int> places) =>
+        places.Select((place, index) => places.Skip(index + 1).Count(later => later < place)).Sum();
 
     private static void InterlockedMax(ref int highest, int value)
     {

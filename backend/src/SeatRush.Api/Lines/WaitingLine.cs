@@ -69,7 +69,7 @@ public sealed class WaitingLine(IConnectionMultiplexer redis, IOptions<LineOptio
         (RandomNumberGenerator.GetInt32(int.MaxValue) / (double)int.MaxValue).ToString("F12", CultureInfo.InvariantCulture);
 
     private static RedisKey[] Keys(Guid eventId) =>
-        [.. new[] { "waiting", "called", "inside", "seen", "order" }.Select(part => (RedisKey)$"line:{{{eventId:N}}}:{part}")];
+        [.. new[] { "waiting", "called", "inside", "seen", "order", "pulse" }.Select(part => (RedisKey)$"line:{{{eventId:N}}}:{part}")];
 
     private static string Name(Buyer buyer) => Convert.ToHexStringLower(buyer.Hash);
 

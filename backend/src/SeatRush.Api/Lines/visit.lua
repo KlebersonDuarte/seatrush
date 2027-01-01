@@ -1,9 +1,10 @@
-local waiting, called, inside, seen, order = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5]
+local waiting, called, inside, seen, order, pulse = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6]
 local action, person, hidden_number = ARGV[1], ARGV[2], ARGV[3]
 local opens_at, limit, has_tickets = tonumber(ARGV[4]), tonumber(ARGV[5]), ARGV[6] == '1'
 local early, turn, stay, absence = tonumber(ARGV[7]), tonumber(ARGV[8]), tonumber(ARGV[9]), tonumber(ARGV[10])
 local MOST_CLEANED = 200
 local KEPT_WITHOUT_VISITS = 3600000
+local LONGEST_SILENCE = 5000
 
 local clock = redis.call('TIME')
 local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
@@ -13,10 +14,23 @@ local function go_to_the_end(someone)
     redis.call('ZADD', waiting, redis.call('INCR', order), someone)
 end
 
+-- Open pages visit every second. When nobody did, the system was stopped, and that time counts against no one.
+local last_visit = tonumber(redis.call('HGET', pulse, 'last') or now)
+if now - last_visit > LONGEST_SILENCE then
+    redis.call('HSET', pulse, 'resumed', now)
+    for _, someone in ipairs(redis.call('ZRANGE', called, 0, -1)) do
+        redis.call('ZADD', called, now + turn, someone)
+    end
+end
+redis.call('HSET', pulse, 'last', now)
+local resumed = tonumber(redis.call('HGET', pulse, 'resumed') or 0)
+
 redis.call('ZREMRANGEBYSCORE', inside, '-inf', now)
-for _, absent in ipairs(redis.call('ZRANGEBYSCORE', seen, '-inf', now - absence, 'LIMIT', 0, MOST_CLEANED)) do
-    redis.call('ZREM', waiting, absent)
-    redis.call('ZREM', seen, absent)
+if now - resumed > absence then
+    for _, absent in ipairs(redis.call('ZRANGEBYSCORE', seen, '-inf', now - absence, 'LIMIT', 0, MOST_CLEANED)) do
+        redis.call('ZREM', waiting, absent)
+        redis.call('ZREM', seen, absent)
+    end
 end
 for _, late in ipairs(redis.call('ZRANGEBYSCORE', called, '-inf', now, 'LIMIT', 0, MOST_CLEANED)) do
     redis.call('ZREM', called, late)
