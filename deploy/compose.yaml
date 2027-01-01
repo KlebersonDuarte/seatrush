@@ -1,0 +1,24 @@
+name: seatrush-cluster
+
+services:
+  cluster:
+    build: toolbox
+    image: seatrush-toolbox
+    init: true
+    environment:
+      KIND_EXPERIMENTAL_DOCKER_NETWORK: seatrush-cluster
+      ORGANIZER_PASSWORD: ${ORGANIZER_PASSWORD:-open-the-stage-door}
+    networks: [cluster]
+    ulimits:
+      nofile: 65536
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ..:/work:ro
+      - state:/state
+
+networks:
+  cluster:
+    name: seatrush-cluster
+
+volumes:
+  state:
