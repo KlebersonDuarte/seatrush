@@ -10,7 +10,11 @@ public sealed class LineGate(EventDoors doors, WaitingLine line, LinePass pass, 
         HttpContext context, Guid eventId, Buyer buyer, CancellationToken cancellation)
     {
         if (await doors.FindAsync(eventId, cancellation) is not { } found) return EventEndpoints.UnknownEvent();
-        if (found.Limit is null || found.HasClosed) return null;
+        if (found.HasClosed) return null;
+        if (found.Limit is null)
+            return found is { EntryPaused: true, HasOpened: true }
+                ? Problems.Conflict("entry_paused", "The organizer paused the sale for a moment. Your choices are kept.")
+                : null;
         // The pass comes first: in the second of the opening, this copy may still remember the sale as closed.
         if (pass.IsValid(context, eventId, buyer) && await IsStillInsideAsync(eventId, found, buyer)) return null;
         if (!found.HasOpened)

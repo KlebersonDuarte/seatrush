@@ -53,6 +53,6 @@ public static class LineEndpoints
                 ("opensAt", doors.OpensAt - services.GetRequiredService<IOptions<LineOptions>>().Value.EarlyTime));
         if (mustEnter && place.Phase is not LinePhase.Inside)
             return Problems.Conflict("not_your_turn", "It is not your turn yet. Your place in the line is kept.");
-        return Results.Ok(LineUpdate.From(place, doors.HasTickets));
+        return Results.Ok(LineUpdate.From(place, doors));
     }
 }

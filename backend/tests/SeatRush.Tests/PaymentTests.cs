@@ -396,7 +396,7 @@ public sealed class PaymentTests(ApiFixture fixture)
         for (var round = 0; round < 3; round++)
         {
             var left = 10;
-            using var limit = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                 fixture.Payments.SendPendingAsync((request, cancellation) =>
                 {

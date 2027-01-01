@@ -1,14 +1,17 @@
 using System.Runtime.CompilerServices;
 using Npgsql;
+using SeatRush.Sales.Events;
 using SeatRush.Sales.Reservations;
 
 namespace SeatRush.Api.Lines;
 
 public sealed record LineUpdate(
-    LinePhase Phase, int Position = 0, int People = 0, int SecondsLeft = 0, bool SoldOut = false, bool Paused = false)
+    LinePhase Phase, int Position = 0, int People = 0, int SecondsLeft = 0, bool SoldOut = false, bool Paused = false,
+    bool EntryPaused = false)
 {
-    public static LineUpdate From(LinePlace place, bool hasTickets) => new(
-        place.Phase, place.Position, place.People, (int)Math.Ceiling(place.Left.TotalSeconds), !hasTickets);
+    public static LineUpdate From(LinePlace place, Doors doors) => new(
+        place.Phase, place.Position, place.People, (int)Math.Ceiling(place.Left.TotalSeconds), !doors.HasTickets,
+        EntryPaused: doors.EntryPaused);
 
     public bool IsNewFor(LineUpdate? seen) => this with { SecondsLeft = 0 } != seen?.WithoutTime();
 
@@ -42,7 +45,7 @@ public sealed class LineReader(EventDoors doors, WaitingLine line, ILogger<LineR
         {
             if (await doors.FindAsync(eventId, cancellation) is not { Limit: not null } found) return null;
             if (found.HasClosed) return new(LinePhase.Ended);
-            return LineUpdate.From(await line.LookAsync(eventId, found, buyer), found.HasTickets);
+            return LineUpdate.From(await line.LookAsync(eventId, found, buyer), found);
         }
         catch (Exception exception) when (exception is LineUnavailableException or NpgsqlException)
         {

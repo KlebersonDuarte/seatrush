@@ -6,6 +6,7 @@ namespace SeatRush.Sales.Database;
 
 public static class DatabaseSetup
 {
+    public const string DemonstrationOrganizer = "demo";
     private const string ScriptFolder = "SeatRush.Api.Database.Scripts.";
     private const string DemonstrationScript = "Demonstration.sql";
 

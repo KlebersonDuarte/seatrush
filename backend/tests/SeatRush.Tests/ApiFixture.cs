@@ -57,6 +57,7 @@ public sealed class ApiFixture : ITestSystem, IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(postgres.StartAsync(), rabbit.StartAsync(), redis.StartAsync());
+        await RabbitAsync("await_startup");
         DatabaseSetup.Migrate(OwnerConnection);
         Owner = NpgsqlDataSource.Create(OwnerConnection);
         Api = CreateApi();

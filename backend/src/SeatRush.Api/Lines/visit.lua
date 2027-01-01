@@ -1,6 +1,6 @@
 local waiting, called, inside, seen, order, pulse = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6]
 local action, person, hidden_number = ARGV[1], ARGV[2], ARGV[3]
-local opens_at, limit, has_tickets = tonumber(ARGV[4]), tonumber(ARGV[5]), ARGV[6] == '1'
+local opens_at, limit, can_call = tonumber(ARGV[4]), tonumber(ARGV[5]), ARGV[6] == '1'
 local early, turn, stay, absence = tonumber(ARGV[7]), tonumber(ARGV[8]), tonumber(ARGV[9]), tonumber(ARGV[10])
 local MOST_CLEANED = 200
 local KEPT_WITHOUT_VISITS = 3600000
@@ -54,7 +54,7 @@ if is_in(waiting) or is_in(called) then
     redis.call('ZADD', seen, now, person)
 end
 
-if has_opened and has_tickets then
+if has_opened and can_call then
     local places = limit - redis.call('ZCARD', inside) - redis.call('ZCARD', called)
     if places > 0 then
         local next_people = redis.call('ZPOPMIN', waiting, places)

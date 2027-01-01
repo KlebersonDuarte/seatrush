@@ -1,0 +1,207 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Dapper;
+using SeatRush.Sales.Organizers;
+
+namespace SeatRush.Tests;
+
+public sealed class OrganizerAccessTests(ApiFixture fixture)
+{
+    private const string Path = TestOrganizer.Path;
+
+    [Fact]
+    public async Task The_session_opens_the_panel_until_the_sign_out()
+    {
+        var organizer = await TestOrganizer.CreateAsync(fixture);
+
+        var session = await organizer.Client.GetFromJsonAsync<JsonElement>($"{Path}/session");
+        Assert.Equal(organizer.Username, session.GetProperty("username").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await organizer.Client.DeleteAsync($"{Path}/session")).StatusCode);
+        var copied = fixture.Visitor();
+        copied.DefaultRequestHeaders.Add("Cookie", organizer.Cookie);
+        await ProblemAssert.RefusedAsync(
+            await copied.GetAsync($"{Path}/session"), HttpStatusCode.Unauthorized, "sign_in_required");
+    }
+
+    [Fact]
+    public async Task The_session_cookie_is_protected_and_only_its_hash_is_kept()
+    {
+        var username = TestOrganizer.NewName();
+        await TestOrganizer.SavePasswordAsync(fixture, username, TestOrganizer.Password);
+
+        var response = await TestOrganizer.SignInAsync(fixture.Visitor(), username.ToUpperInvariant(), TestOrganizer.Password);
+
+        var cookie = response.Headers.GetValues("Set-Cookie").Single();
+        Assert.Matches("^__Host-seatrush-organizer=[A-Za-z0-9_-]{43};", cookie);
+        foreach (var rule in new[] { "secure", "httponly", "samesite=lax", "path=/" }) Assert.Contains(rule, cookie);
+        await using var database = await fixture.Owner.OpenConnectionAsync();
+        var kept = await database.QuerySingleAsync<(string Password, int Hours)>("""
+            SELECT o.password_hash, round(extract(epoch FROM s.expires_at - now()) / 3600)::int
+            FROM organizers o JOIN organizer_sessions s ON s.organizer_id = o.id WHERE o.username = @username
+            """, new { username });
+        Assert.Equal(12, kept.Hours);
+        Assert.DoesNotContain(TestOrganizer.Password, kept.Password);
+    }
+
+    [Theory]
+    [InlineData("GET", "/session")]
+    [InlineData("DELETE", "/session")]
+    [InlineData("GET", "/rooms")]
+    [InlineData("GET", "/events")]
+    [InlineData("GET", "/events/0e000000-0000-4000-8000-000000000001")]
+    [InlineData("PUT", "/events/0e000000-0000-4000-8000-000000000001")]
+    [InlineData("DELETE", "/events/0e000000-0000-4000-8000-000000000001")]
+    [InlineData("PUT", "/events/0e000000-0000-4000-8000-000000000001/opening")]
+    [InlineData("PUT", "/events/0e000000-0000-4000-8000-000000000001/entry")]
+    public async Task Without_a_session_nothing_answers(string method, string path)
+    {
+        var buyer = await fixture.BuyerAsync();
+        var request = new HttpRequestMessage(new(method), Path + path) { Content = JsonContent.Create(new { }) };
+
+        await ProblemAssert.RefusedAsync(await buyer.SendAsync(request), HttpStatusCode.Unauthorized, "sign_in_required");
+    }
+
+    [Fact]
+    public async Task An_expired_session_is_refused()
+    {
+        var organizer = await TestOrganizer.CreateAsync(fixture);
+        await using var database = await fixture.Owner.OpenConnectionAsync();
+        await database.ExecuteAsync("""
+            UPDATE organizer_sessions SET expires_at = now()
+            WHERE organizer_id = (SELECT id FROM organizers WHERE username = @Username)
+            """, new { organizer.Username });
+
+        await ProblemAssert.RefusedAsync(
+            await organizer.Client.GetAsync($"{Path}/events"), HttpStatusCode.Unauthorized, "sign_in_required");
+    }
+
+    [Fact]
+    public async Task Wrong_password_and_unknown_name_answer_the_same()
+    {
+        var username = TestOrganizer.NewName();
+        await TestOrganizer.SavePasswordAsync(fixture, username, TestOrganizer.Password);
+        var visitor = fixture.Visitor();
+
+        foreach (var (name, password) in new[]
+        {
+            (username, "another-password-here"), (TestOrganizer.NewName(), TestOrganizer.Password), ("", ""),
+            (username, ""), (username, new string('a', 5_000)), ("a\0b", "x"), ("' OR 1=1 --", "x"), (username + "\n", "x")
+        })
+            await ProblemAssert.RefusedAsync(
+                await TestOrganizer.SignInAsync(visitor, name, password), HttpStatusCode.Unauthorized, "wrong_credentials");
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"username":null,"password":"x"}""")]
+    [InlineData("""{"username":1,"password":true}""")]
+    [InlineData("""{"username":"\ud800","password":"x"}""")]
+    [InlineData("not json")]
+    public async Task A_broken_sign_in_is_refused_without_an_error(string body)
+    {
+        var response = await fixture.Visitor().PostAsync(
+            $"{Path}/session", new StringContent(body, null, "application/json"));
+
+        Assert.InRange((int)response.StatusCode, 400, 401);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Many_attempts_at_once_are_slowed_down_for_known_and_unknown_names(bool exists)
+    {
+        var username = TestOrganizer.NewName();
+        if (exists) await TestOrganizer.SavePasswordAsync(fixture, username, TestOrganizer.Password);
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 15).Select(attempt =>
+            TestOrganizer.SignInAsync(fixture.Visitor(), username, $"wrong-password-{attempt}")));
+
+        Assert.InRange(answers.Count(answer => answer.StatusCode is HttpStatusCode.Unauthorized), 5, 6);
+        var refused = answers.First(answer => answer.StatusCode is HttpStatusCode.TooManyRequests);
+        await ProblemAssert.RefusedAsync(refused, HttpStatusCode.TooManyRequests, "too_many_attempts");
+        Assert.NotNull(refused.Headers.RetryAfter);
+    }
+
+    [Fact]
+    public async Task Attempts_against_a_name_do_not_end_its_session()
+    {
+        var organizer = await TestOrganizer.CreateAsync(fixture);
+        for (var attempt = 0; attempt < 6; attempt++)
+            await TestOrganizer.SignInAsync(fixture.Visitor(), organizer.Username, "wrong-password-again");
+
+        Assert.Equal(HttpStatusCode.OK, (await organizer.Client.GetAsync($"{Path}/events")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_new_password_ends_every_session_and_the_same_password_ends_none()
+    {
+        var organizer = await TestOrganizer.CreateAsync(fixture);
+
+        await TestOrganizer.SavePasswordAsync(fixture, organizer.Username, TestOrganizer.Password);
+        Assert.Equal(HttpStatusCode.OK, (await organizer.Client.GetAsync($"{Path}/session")).StatusCode);
+
+        await TestOrganizer.SavePasswordAsync(fixture, organizer.Username, "another-long-password");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await organizer.Client.GetAsync($"{Path}/session")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await TestOrganizer.SignInAsync(
+            fixture.Visitor(), organizer.Username, TestOrganizer.Password)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_password_replaced_during_the_sign_in_refuses_the_session()
+    {
+        var organizer = await TestOrganizer.CreateAsync(fixture);
+        var store = ((ITestSystem)fixture).Service<OrganizerStore>();
+        var old = await store.FindCredentialsAsync(organizer.Username, default);
+
+        await TestOrganizer.SavePasswordAsync(fixture, organizer.Username, "another-long-password");
+
+        Assert.False(await store.StartSessionAsync(old!, new byte[32], TimeSpan.FromHours(1), default));
+    }
+
+    [Theory]
+    [InlineData("maria", "short")]
+    [InlineData("Maria", "long-enough-password")]
+    [InlineData("ma", "long-enough-password")]
+    [InlineData("maria\n", "long-enough-password")]
+    public async Task A_weak_account_is_not_created(string username, string password) =>
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => TestOrganizer.SavePasswordAsync(fixture, username, password));
+
+    [Theory]
+    [InlineData("cross-site")]
+    [InlineData("same-site")]
+    public async Task A_command_sent_by_another_page_has_no_session(string site)
+    {
+        var organizer = await TestOrganizer.CreateAsync(fixture);
+        var eventId = await organizer.PublishAsync();
+        var request = new HttpRequestMessage(HttpMethod.Delete, $"{Path}/events/{eventId}");
+        request.Headers.Add("Sec-Fetch-Site", site);
+
+        await ProblemAssert.RefusedAsync(
+            await organizer.Client.SendAsync(request), HttpStatusCode.Unauthorized, "sign_in_required");
+        Assert.Equal("Test event", (await organizer.ReadAsync(eventId)).GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Another_organizer_finds_nothing_and_changes_nothing()
+    {
+        var owner = await TestOrganizer.CreateAsync(fixture);
+        var eventId = await owner.PublishAsync();
+        var intruder = await TestOrganizer.CreateAsync(fixture);
+
+        foreach (var answer in new[]
+        {
+            await intruder.Client.GetAsync($"{Path}/events/{eventId}"), await intruder.OpenAsync(eventId),
+            await intruder.PauseAsync(eventId), await intruder.Client.DeleteAsync($"{Path}/events/{eventId}")
+        })
+            await ProblemAssert.RefusedAsync(answer, HttpStatusCode.NotFound, "not_found");
+        await foreach (var _ in intruder.WatchAsync(eventId)) Assert.Fail("The panel of another organizer opened.");
+        Assert.Equal(0, (await intruder.Client.GetFromJsonAsync<JsonElement>($"{Path}/events")).GetArrayLength());
+
+        var kept = await owner.ReadAsync(eventId);
+        Assert.False(kept.GetProperty("entryPaused").GetBoolean());
+        Assert.Equal("scheduled", kept.GetProperty("status").GetString());
+    }
+}

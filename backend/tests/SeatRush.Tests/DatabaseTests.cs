@@ -18,6 +18,11 @@ public sealed class DatabaseTests(ApiFixture fixture)
     [InlineData("UPDATE tickets SET code = gen_random_uuid()")]
     [InlineData("UPDATE order_seats SET price_cents = 1")]
     [InlineData("INSERT INTO events SELECT * FROM events")]
+    [InlineData("UPDATE events SET organizer_id = NULL")]
+    [InlineData("UPDATE events SET starts_at = now()")]
+    [InlineData("UPDATE organizers SET password_hash = ''")]
+    [InlineData("DELETE FROM organizers")]
+    [InlineData("UPDATE organizer_sessions SET expires_at = now()")]
     [InlineData("CREATE TABLE intruder (id int)")]
     [InlineData("DROP TABLE seat_allocations")]
     public async Task The_api_user_cannot_change_prices_history_or_structure(string command)
@@ -70,7 +75,7 @@ public sealed class DatabaseTests(ApiFixture fixture)
 
         DatabaseSetup.Migrate(connection);
 
-        Assert.Equal((5L, 1L, "beams"), await database.QuerySingleAsync<(long, long, string)>("""
+        Assert.Equal((6L, 1L, "beams"), await database.QuerySingleAsync<(long, long, string)>("""
             SELECT (SELECT count(*) FROM schemaversions),
                    (SELECT count(*) FROM orders WHERE status = 'reserved' AND access_code IS NOT NULL),
                    (SELECT artwork FROM events)

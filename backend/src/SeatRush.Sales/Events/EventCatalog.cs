@@ -14,13 +14,14 @@ public sealed record EventSummary(
 public sealed record EventDetails(
     Guid Id, string Name, string Artwork, string Room, string City, DateTime SalesOpenAt, DateTime StartsAt, SaleStatus Status,
     int TotalTickets, int TicketsLeft, int HalfPriceTickets, int HalfPriceTicketsLeft, DateTime HalfPriceReservedUntil,
-    bool HasLine, DateTime Now)
+    bool HasLine, bool EntryPaused, DateTime Now)
 {
     public IReadOnlyList<PriceArea> Areas { get; init; } = [];
 }
 
 // Without a limit the event has no line.
-public sealed record Doors(int? Limit, DateTime OpensAt, bool HasOpened, bool HasClosed, bool HasTickets);
+public sealed record Doors(
+    int? Limit, DateTime OpensAt, bool HasOpened, bool HasClosed, bool HasTickets, bool EntryPaused);
 
 public sealed record PriceArea(string Area, int FullPriceCents, int HalfPriceCents);
 
@@ -29,11 +30,11 @@ public sealed record MapSeat(Guid Id, string Area, string Row, int Number, SeatS
 public sealed record SeatChange(Guid Id, SeatStatus Status);
 
 public sealed record RoomState(
-    IReadOnlyDictionary<Guid, SeatStatus> Taken, int TicketsLeft, int HalfPriceTicketsLeft);
+    IReadOnlyDictionary<Guid, SeatStatus> Taken, int TicketsLeft, int HalfPriceTicketsLeft, bool EntryPaused);
 
 public sealed class EventCatalog(NpgsqlDataSource database)
 {
-    private const string Status = """
+    internal const string Status = """
         CASE WHEN e.starts_at <= statement_timestamp() THEN 'Closed'
              WHEN e.sales_open_at <= statement_timestamp() THEN 'OnSale'
              ELSE 'Scheduled' END
@@ -68,7 +69,7 @@ public sealed class EventCatalog(NpgsqlDataSource database)
                    least(c.half_reserved - c.half_taken, c.public_total - c.half_taken - c.general_taken)
                        AS HalfPriceTicketsLeft,
                    e.starts_at - interval '48 hours' AS HalfPriceReservedUntil,
-                   e.admission_limit IS NOT NULL AS HasLine, statement_timestamp() AS Now
+                   e.admission_limit IS NOT NULL AS HasLine, e.entry_paused AS EntryPaused, statement_timestamp() AS Now
             FROM events e
             JOIN rooms r ON r.id = e.room_id
             JOIN event_counters c ON c.event_id = e.id
@@ -92,7 +93,7 @@ public sealed class EventCatalog(NpgsqlDataSource database)
             SELECT e.admission_limit AS Limit, e.sales_open_at AS OpensAt,
                    e.sales_open_at <= statement_timestamp() AS HasOpened,
                    e.starts_at <= statement_timestamp() AS HasClosed,
-                   c.public_total > c.half_taken + c.general_taken AS HasTickets
+                   c.public_total > c.half_taken + c.general_taken AS HasTickets, e.entry_paused AS EntryPaused
             FROM events e JOIN event_counters c ON c.event_id = e.id
             WHERE e.id = @eventId
             """, new { eventId }, cancellationToken: cancellation));
@@ -120,15 +121,16 @@ public sealed class EventCatalog(NpgsqlDataSource database)
     {
         await using var connection = await database.OpenConnectionAsync(cancellation);
         await using var results = await connection.QueryMultipleAsync(new CommandDefinition("""
-            SELECT public_total - half_taken - general_taken,
-                   least(half_reserved - half_taken, public_total - half_taken - general_taken)
-            FROM event_counters WHERE event_id = @eventId;
+            SELECT c.public_total - c.half_taken - c.general_taken,
+                   least(c.half_reserved - c.half_taken, c.public_total - c.half_taken - c.general_taken), e.entry_paused
+            FROM event_counters c JOIN events e ON e.id = c.event_id
+            WHERE c.event_id = @eventId;
             SELECT seat_id AS Id, CASE status WHEN 'sold' THEN 'Sold' ELSE 'Held' END AS Status
             FROM seat_allocations
             WHERE event_id = @eventId AND (status = 'sold' OR expires_at > statement_timestamp())
             """, new { eventId }, cancellationToken: cancellation));
-        if (await results.ReadSingleOrDefaultAsync<(int Tickets, int HalfPrice)?>() is not { } left) return null;
+        if (await results.ReadSingleOrDefaultAsync<(int Tickets, int HalfPrice, bool Paused)?>() is not { } sale) return null;
         var taken = await results.ReadAsync<SeatChange>();
-        return new(taken.ToDictionary(seat => seat.Id, seat => seat.Status), left.Tickets, left.HalfPrice);
+        return new(taken.ToDictionary(seat => seat.Id, seat => seat.Status), sale.Tickets, sale.HalfPrice, sale.Paused);
     }
 }
