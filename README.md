@@ -183,14 +183,23 @@ flowchart LR
 - **A copy leaves without hanging up on anyone.** It stops receiving visitors, finishes what it started and then closes. The pages open their live channel again in another copy.
 - **A copy is ready while it can answer, even without the database.** Otherwise every copy would leave at once, and people would see an error instead of an explanation. It only needs the database to start.
 - **The worker has a fixed number of copies.** With 3,000 people, at most 4 payment requests waited, for less than a second. Scaling it would solve nothing.
-- **Closed by default.** No container runs as root, writes to its own disk unless it is a database or a cache, or receives a token of the cluster unless it needs one. The databases only accept the programs that use them.
+- **Closed by default.** No container runs as root, writes to its own disk unless it is a database or a cache, or receives a token of the cluster unless it needs one. The entrance can read the passwords of the namespace, because Traefik requires it, but the network keeps it away from the databases. The databases only accept the programs that use them.
 - **Passwords are created inside the cluster** the first time, and never written in the repository.
 
 ### Measured result
 
 3,000 synthetic people and 1,000 seats, on one computer with a 6-core i7-8700K and 16 GB, which also ran the simulation. The numbers describe this computer, not a real server.
 
-@@TABLE@@
+| | Normal sale | Services killed | Every copy replaced |
+|---|---|---|---|
+| Seats sold twice | 0 | 0 | 0 |
+| Paid orders lost | 0 | 0 | 0 |
+| Tickets sold | 1,000 | 1,000 | 1,000 |
+| Requests that failed | 0 of 14,705 | 377 of 17,132, repeated until they worked | 0, in three sales in a row |
+| 95% of the answers in up to | 82 ms | 919 ms | 240 to 389 ms |
+| Copies of the API | 2 → 6 → 2 | 2 → 6 | 2 → 7 |
+
+In the second sale, Redis, both workers, every copy of the API, RabbitMQ, PostgreSQL, the payment simulator and the entrance were killed without warning, one every 9 seconds. The check was also tested: with data damaged on purpose, it fails.
 
 ## Test
 
