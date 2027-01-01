@@ -4,7 +4,7 @@ export const metadata: Metadata = { title: 'Privacy' };
 
 export default function PrivacyPage() {
   return (
-    <article className="mx-auto max-w-[72ch] space-y-4 px-4 pt-10 sm:px-8 [&_h2]:pt-4 [&_h2]:text-3xl">
+    <article className="mx-auto max-w-[72ch] space-y-4 px-4 pt-10 sm:px-8 [&_h2]:pt-4 [&_h2]:text-[min(1.875rem,13vw)]">
       <h1 className="title-big sign">Privacy</h1>
       <p>
         SeatRush is a demonstration. The events are fictitious and no real money is charged, so you can use an

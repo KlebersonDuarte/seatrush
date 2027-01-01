@@ -8,14 +8,6 @@ export const SIZES = [
   [1440, 900],
 ] as const;
 
-// The styles of the new width only apply in the next frame.
-export async function resize(page: Page, width: number, height: number) {
-  await page.setViewportSize({ width, height });
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
-}
-
 export const findOverflow = (page: Page) =>
   page.evaluate(() => {
     const width = document.documentElement.clientWidth;
@@ -29,8 +21,10 @@ export const findOverflow = (page: Page) =>
     return cut.map((element) => `${element.tagName} ${element.textContent?.slice(0, 40)}`);
   });
 
-export const findBrokenWords = (page: Page) =>
-  page.getByRole('heading').evaluateAll((headings) =>
+const LONGEST_WHOLE_WORD = 16;
+
+export const findBrokenWords = async (page: Page) => {
+  const broken = await page.getByRole('heading').evaluateAll((headings) =>
     headings.flatMap((heading) => {
       const text = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode() as Text | null;
       return [...(text?.data.matchAll(/\S+/g) ?? [])].flatMap((word) => {
@@ -41,6 +35,8 @@ export const findBrokenWords = (page: Page) =>
       });
     }),
   );
+  return broken.filter((word) => word.length <= LONGEST_WHOLE_WORD);
+};
 
 export async function expectAccessible(page: Page, name: string) {
   await page.evaluate(() => Promise.allSettled(document.getAnimations().map(({ finished }) => finished)));

@@ -203,6 +203,12 @@
   text-shadow: 0 2px 24px color-mix(in srgb, var(--color-pit) 80%, transparent);
 }
 
+@utility show-name {
+  overflow-wrap: anywhere;
+  font-family: var(--font-display);
+  font-size: min(var(--largest, 3.75rem), 24cqw, calc(175cqw / var(--longest-word)));
+}
+
 @utility button-ink {
   background: var(--color-ink);
   color: var(--color-stock);
@@ -711,7 +717,7 @@
   background: linear-gradient(#f6edd8, #e8dcc0);
   padding: 0.3rem 1rem 0.2rem;
   color: var(--color-ink);
-  font-size: 1.5rem;
+  font-size: min(1.5rem, 9vw);
   clip-path: polygon(
     0 0,
     100% 0,

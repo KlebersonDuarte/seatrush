@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { CUE_NAMES, CueLight, cueOf } from '@/components/organizer/cue-light';
 import { Meter } from '@/components/organizer/meter';
 import { PosterArt } from '@/components/poster-art';
+import { ShowName } from '@/components/show-name';
 import { readOwnEvents } from '@/lib/box-office';
 import { formatCount, formatMoment, formatMoney } from '@/lib/format';
 import type { OwnEvent } from '@/lib/types';
@@ -25,11 +26,13 @@ export default async function OrganizerPage() {
           <NewEventLink />
         </div>
       ) : (
-        <ul className="call-board mt-8 grid gap-4 p-[min(0.75rem,2vw)] sm:p-5">
-          {events.map((event, index) => (
-            <Strip key={event.id} event={event} index={index} />
-          ))}
-        </ul>
+        <div className="call-board @container mt-8 p-[min(0.75rem,2vw)] sm:p-5">
+          <ul className="grid gap-4">
+            {events.map((event, index) => (
+              <Strip key={event.id} event={event} index={index} />
+            ))}
+          </ul>
+        </div>
       )}
     </div>
   );
@@ -46,19 +49,19 @@ function Strip({ event, index }: { event: OwnEvent; index: number }) {
   return (
     <li
       data-show={event.artwork}
-      className="strip group relative isolate flex animate-rise flex-wrap gap-4 overflow-hidden p-[min(0.75rem,3vw)] sm:grid sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-x-6 lg:grid-cols-[7rem_minmax(0,1.5fr)_minmax(0,1fr)_minmax(9rem,auto)] lg:items-center lg:pr-8"
+      className="strip group relative isolate flex animate-rise flex-wrap gap-4 overflow-hidden p-[min(0.75rem,3vw)] @xl:grid @xl:grid-cols-[7rem_minmax(0,1fr)] @xl:gap-x-6 @4xl:grid-cols-[7rem_minmax(0,1.5fr)_minmax(0,1fr)_minmax(9rem,auto)] @4xl:items-center @4xl:pr-8"
       style={{ animationDelay: `${Math.min(index, 8) * 60}ms`, animationFillMode: 'backwards' }}
     >
       <PosterArt
         artwork={event.artwork}
-        className="aspect-[4/5] w-[min(5.5rem,30vw)] rounded-sm sm:w-full transition-[scale] duration-500 group-hover:scale-105 sm:row-span-2 lg:row-span-1"
+        className="aspect-[4/5] w-[min(5.5rem,26vw)] shrink-0 self-start @4xl:self-center rounded-sm @xl:w-full transition-[scale] duration-500 group-hover:scale-105 @xl:row-span-2 @4xl:row-span-1"
       />
       <div className="min-w-0 flex-1 basis-28 self-center">
-        <h2 className="wrap-anywhere text-[min(2.25rem,9vw)]">
+        <ShowName as="h2" name={event.name} className="[--largest:2.25rem]">
           <Link href={`/organizer/events/${event.id}`} className="after:absolute after:inset-0">
             {event.name}
           </Link>
-        </h2>
+        </ShowName>
         <p className="mt-1.5 text-mist">
           {event.room}, {event.city}. {formatMoment(event.startsAt)}
         </p>
@@ -72,7 +75,7 @@ function Strip({ event, index }: { event: OwnEvent; index: number }) {
           </span>
         </p>
       </div>
-      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-end gap-5 sm:col-span-1 sm:col-start-2 lg:contents">
+      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-end gap-5 @xl:col-span-1 @xl:col-start-2 @4xl:contents">
         <div className="min-w-0">
           <p className="mb-2">
             <span className="font-black font-display text-[min(1.875rem,8vw)] tabular-nums">

@@ -1,11 +1,11 @@
 import { expect, type Page } from '@playwright/test';
 import type { MapSeat } from '@/lib/types';
 import { freeDay, inTwoDays, PASSWORD, publish, test, USERNAME, waitForSale } from './organizer';
-import { expectAccessible, findBrokenWords, findOverflow, resize, SIZES } from './quality';
+import { expectAccessible, findBrokenWords, findOverflow, SIZES } from './quality';
 import { OtherBuyer } from './sale';
 
 const LONG_NAME = 'The Extraordinary Travelling Orchestra of Sao Jose dos Pinhais and Its 99 Singers';
-const LONGEST_WHOLE_WORD = 10;
+const softly = expect.configure({ soft: true });
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const control = (page: Page) => page.getByRole('region', { name: 'Sale control' });
@@ -205,24 +205,23 @@ test('fits every screen, with large text and a long name, and is accessible', as
   const panels = [open, early].map(({ id }) => `/organizer/events/${id}`);
 
   for (const [screen, paths] of [
-    [page, ['/organizer/sign-in']],
+    [page, ['/organizer/sign-in', '/', `/events/${early.id}`]],
     [organizer, ['/organizer', '/organizer/new', ...panels]],
   ] as const)
     for (const path of paths) {
       await screen.emulateMedia({ reducedMotion: 'reduce' });
-      await resize(screen, 1280, 800);
+      await screen.setViewportSize({ width: 1280, height: 800 });
       await screen.goto(path);
       if (panels.includes(path)) await screen.getByText('0 sold of 600').waitFor();
       await expectAccessible(screen, path);
       for (const text of [16, 32]) {
         await screen.addStyleTag({ content: `html { font-size: ${text}px }` });
         for (const [width, height] of SIZES) {
-          await resize(screen, width, height);
-          expect.soft(await findOverflow(screen), `${path} ${width} ${text}`).toEqual([]);
+          await screen.setViewportSize({ width, height });
+          const place = `${path} ${width} ${text}`;
+          await softly.poll(() => findOverflow(screen), `overflow in ${place}`).toEqual([]);
+          await softly.poll(() => findBrokenWords(screen), `broken words in ${place}`).toEqual([]);
         }
       }
-      await resize(screen, 320, 640);
-      const broken = (await findBrokenWords(screen)).filter((word) => word.length <= LONGEST_WHOLE_WORD);
-      if (!panels.includes(path)) expect.soft(broken, path).toEqual([]);
     }
 });

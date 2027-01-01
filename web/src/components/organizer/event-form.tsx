@@ -18,6 +18,7 @@ import { createKey, loadDraft, saveDraft } from '@/lib/tab-storage';
 import type { Artwork, NewEvent, Room } from '@/lib/types';
 import { Notice } from '../notice';
 import { PosterArt } from '../poster-art';
+import { ShowName } from '../show-name';
 import { RoomPlan } from './room-plan';
 
 const POSTERS: [Artwork, string][] = [
@@ -134,7 +135,7 @@ export function EventForm({ rooms, today, startsAt, salesOpenAt }: Props) {
   return (
     <div
       data-page-show={draft.artwork}
-      className="mx-auto grid max-w-[88rem] gap-x-14 gap-y-8 px-4 pt-6 sm:px-8 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)]"
+      className="mx-auto grid max-w-[88rem] gap-x-14 gap-y-8 px-4 pt-6 sm:px-8 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_min(26rem,36vw)]"
     >
       <form ref={form} className="min-w-0" onSubmit={publish} noValidate>
         <h1 className="title-big sign">Publish a new event</h1>
@@ -348,11 +349,7 @@ export function EventForm({ rooms, today, startsAt, salesOpenAt }: Props) {
                   {draft.startsAt ? formatMonth(toMoment(draft.startsAt)) : 'Date'}
                 </span>
               </p>
-              <div className="@container">
-                <p className="wrap-anywhere sign font-display text-[min(3.75rem,22cqw)]">
-                  {draft.name.trim() || 'Name of the show'}
-                </p>
-              </div>
+              <ShowName as="p" name={draft.name.trim() || 'Name of the show'} />
             </div>
           </div>
           <p className="mt-5 font-bold">

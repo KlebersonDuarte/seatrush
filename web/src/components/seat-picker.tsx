@@ -18,6 +18,7 @@ import { type Message, Notice } from './notice';
 import { RoomMap } from './room-map';
 import type { SeatLook } from './seat-shapes';
 import { ShowBanner } from './show-banner';
+import { ShowName } from './show-name';
 
 const COUNTS = [1, 2, 3, 4, 5, 6];
 const MOST_SEATS = COUNTS.length;
@@ -269,7 +270,7 @@ export function SeatPicker({
         artwork={event.artwork}
         className="-mx-4 min-h-64 min-w-0 px-4 pt-24 pb-5 sm:mx-0 sm:rounded-xl sm:px-6 lg:col-start-2 lg:min-h-40 lg:pt-6 lg:pb-4"
       >
-        <h1 className="wrap-anywhere sign text-[min(3.5rem,15vw)]">{event.name}</h1>
+        <ShowName as="h1" name={event.name} className="[--largest:3.5rem]" />
         <p className="mt-2 flex flex-wrap gap-x-4">
           <span className="font-bold">
             {event.room}, {event.city}
