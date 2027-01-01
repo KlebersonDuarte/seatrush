@@ -12,4 +12,9 @@ export default defineConfig({
     channel: 'chrome',
     viewport: { width: 1280, height: 800 },
   },
+  // The speed is measured at the end, so that no other test disputes the processor.
+  projects: [
+    { name: 'site', testIgnore: 'speed.spec.ts' },
+    { name: 'speed', testMatch: 'speed.spec.ts', dependencies: ['site'] },
+  ],
 });
