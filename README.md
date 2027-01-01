@@ -163,6 +163,35 @@ flowchart LR
 
 The worker erases the name, the order code and the tickets 30 days after the event. It works in small batches, so a large event or a locked order does not stop it. The API connects with a database user that cannot change prices, past orders or the structure. The buyer code is stored only as a hash.
 
+## How it runs in Kubernetes
+
+```mermaid
+flowchart LR
+    People --> T[Traefik × 2]
+    T --> W[Site × 2]
+    T --> A[API × 2 to 6]
+    W --> A
+    H[Autoscaler] -.->|processor in use| A
+    A --> P[(PostgreSQL)]
+    A --> R[(Redis)]
+    K[Worker × 2] --> P
+    K <--> M[[RabbitMQ]]
+    M <--> S[Payment simulator]
+```
+
+- **Copies arrive before the opening.** People waiting already use the processor of the API, so the line itself asks for more copies. They leave one by one when it gets calm.
+- **A copy leaves without hanging up on anyone.** It stops receiving visitors, finishes what it started and then closes. The pages open their live channel again in another copy.
+- **A copy is ready while it can answer, even without the database.** Otherwise every copy would leave at once, and people would see an error instead of an explanation. It only needs the database to start.
+- **The worker has a fixed number of copies.** With 3,000 people, at most 4 payment requests waited, for less than a second. Scaling it would solve nothing.
+- **Closed by default.** No container runs as root, writes to its own disk unless it is a database or a cache, or receives a token of the cluster unless it needs one. The databases only accept the programs that use them.
+- **Passwords are created inside the cluster** the first time, and never written in the repository.
+
+### Measured result
+
+3,000 synthetic people and 1,000 seats, on one computer with a 6-core i7-8700K and 16 GB, which also ran the simulation. The numbers describe this computer, not a real server.
+
+@@TABLE@@
+
 ## Test
 
 Requires the .NET 10 SDK and Docker. The tests use a real PostgreSQL, a real RabbitMQ and a real Redis.

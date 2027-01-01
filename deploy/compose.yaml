@@ -7,6 +7,7 @@ services:
     init: true
     environment:
       KIND_EXPERIMENTAL_DOCKER_NETWORK: seatrush-cluster
+      BUILDX_GIT_INFO: "false"
       ORGANIZER_PASSWORD: ${ORGANIZER_PASSWORD:-open-the-stage-door}
     networks: [cluster]
     ulimits:
