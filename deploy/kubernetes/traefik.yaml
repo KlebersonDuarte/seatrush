@@ -107,6 +107,11 @@ spec:
           env:
             - { name: GOMEMLIMIT, value: 420MiB }
           ports: [{ containerPort: 8080 }]
+          # The port opens before the routes are known. A page of the site proves that they are.
+          startupProbe:
+            httpGet: { path: /privacy, port: 8080 }
+            periodSeconds: 1
+            failureThreshold: 600
           readinessProbe:
             httpGet: { path: /ping, port: 8080 }
             periodSeconds: 2
