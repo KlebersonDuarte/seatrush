@@ -14,6 +14,8 @@ spec:
   # The number of copies belongs to the autoscaler.
   selector:
     matchLabels: { app: api }
+  # A new copy receives hundreds of live channels at once. The next one is only replaced when it settles.
+  minReadySeconds: 5
   strategy:
     rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
   template:
@@ -40,7 +42,7 @@ spec:
               valueFrom: { secretKeyRef: { name: passwords, key: pass } }
             # In a change of version, 7 new copies and 6 that are leaving stay below the 300 connections of the server.
             - name: ConnectionStrings__SeatRush
-              value: Host=postgres;Database=seatrush;Username=seatrush_app;Password=$(PASSWORD);Maximum Pool Size=16;Timeout=5;Command Timeout=10
+              value: Host=postgres;Database=seatrush;Username=seatrush_app;Password=$(PASSWORD);Maximum Pool Size=16;Timeout=10;Command Timeout=10
             - name: ConnectionStrings__Redis
               value: redis:6379,password=$(REDIS_PASSWORD)
             - { name: DOTNET_gcServer, value: "0" }

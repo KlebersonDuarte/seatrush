@@ -81,7 +81,7 @@ jobs:
       - run: shellcheck deploy/cluster.sh
       - run: docker compose --file deploy/compose.yaml run --rm cluster up
       - run: docker compose --file deploy/compose.yaml run --rm cluster update 300
-      - run: docker compose --file deploy/compose.yaml run --rm cluster failures 800
+      - run: docker compose --file deploy/compose.yaml run --rm cluster failures 1000
       - if: failure()
         run: |
           docker compose --file deploy/compose.yaml run --rm cluster status

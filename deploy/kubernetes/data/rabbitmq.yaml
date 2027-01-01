@@ -3,7 +3,8 @@ kind: Service
 metadata:
   name: rabbitmq
 spec:
-  clusterIP: None
+  # The name answers even while the server restarts. Without this, the question would go out to the internet and wait.
+  publishNotReadyAddresses: true
   selector: { app: rabbitmq }
   ports: [{ port: 5672 }]
 ---

@@ -11,6 +11,7 @@ const node = 'seatrush-control-plane';
 const host = `${node}:30080`;
 const api = `http://${host}/api/v1`;
 const event = randomUUID();
+const eventName = 'Rush Hour Rehearsal';
 const harborTheater = '0a000000-0000-4000-8000-000000000003';
 const insideAtOnce = 300;
 const arrivalTime = 40_000;
@@ -259,6 +260,22 @@ function chooseTogether(seats, party) {
   return chosen.filter(({ area, row }) => area === chosen[0].area && row === chosen[0].row);
 }
 
+// Only the last simulation stays on the site.
+async function forgetPrevious() {
+  const events = `SELECT e.id FROM events e JOIN organizers o ON o.id = e.organizer_id WHERE e.name = '${eventName}' AND o.username = 'demo'`;
+  const orders = `SELECT id FROM orders WHERE event_id IN (${events})`;
+  await query(`
+    DELETE FROM outbox WHERE payment_id IN (SELECT id FROM payments WHERE order_id IN (${orders}));
+    DELETE FROM payments WHERE order_id IN (${orders});
+    DELETE FROM tickets WHERE event_id IN (${events});
+    DELETE FROM seat_allocations WHERE event_id IN (${events});
+    DELETE FROM order_seats WHERE order_id IN (${orders});
+    DELETE FROM orders WHERE event_id IN (${events});
+    DELETE FROM price_areas WHERE event_id IN (${events});
+    DELETE FROM event_counters WHERE event_id IN (${events});
+    DELETE FROM events WHERE id IN (${events})`);
+}
+
 async function publish() {
   const organizer = new Visitor();
   const signIn = await organizer.call('POST', '/organizer/session', {
@@ -272,7 +289,7 @@ async function publish() {
     const startsAt = Date.now() + (40 + Math.random() * 300) * 24 * 60 * 60_000;
     const { status, body } = await organizer.call('PUT', `/organizer/events/${event}`, {
       roomId: harborTheater,
-      name: 'Rush Hour Rehearsal',
+      name: eventName,
       artwork: 'beams',
       admissionLimit: insideAtOnce,
       salesOpenAt: local(opensAt),
@@ -364,6 +381,7 @@ async function inspect() {
 
 console.log(`${people} synthetic people, 1000 seats, ${insideAtOnce} inside at once.`);
 const startCopies = Number(await kubectl('get', 'deployment', 'api', '-o', 'jsonpath={.status.readyReplicas}'));
+await forgetPrevious();
 await publish();
 const watching = new AbortController();
 const watcher = watchCopies(watching.signal);
