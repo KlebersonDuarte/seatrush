@@ -331,7 +331,7 @@ async function kill(name) {
 async function causeFailures() {
   let last = opensAt;
   for (const [index, name] of ['redis', 'worker', 'api', 'rabbitmq', 'postgres', 'payments', 'traefik'].entries()) {
-    await sleep(opensAt + 8_000 + index * 9_000 - Date.now());
+    await sleep(Math.max(0, opensAt + 8_000 + index * 9_000 - Date.now()));
     last = await kill(name);
   }
   return last;
