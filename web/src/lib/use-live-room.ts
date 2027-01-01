@@ -15,6 +15,8 @@ export interface LiveRoom {
   statuses: Statuses;
   ticketsLeft: number;
   halfPriceTicketsLeft: number;
+  entryPaused: boolean;
+  salesOpenAt: string;
 }
 
 export function useLiveRoom(event: EventDetails, seats: MapSeat[]): LiveRoom {
@@ -23,6 +25,8 @@ export function useLiveRoom(event: EventDetails, seats: MapSeat[]): LiveRoom {
     statuses: takenSeats(seats),
     ticketsLeft: event.ticketsLeft,
     halfPriceTicketsLeft: event.halfPriceTicketsLeft,
+    entryPaused: event.entryPaused,
+    salesOpenAt: event.salesOpenAt,
   }));
 
   useEffect(() => {
@@ -34,6 +38,8 @@ export function useLiveRoom(event: EventDetails, seats: MapSeat[]): LiveRoom {
           statuses: applyUpdate(current.statuses, update),
           ticketsLeft: update.ticketsLeft,
           halfPriceTicketsLeft: update.halfPriceTicketsLeft,
+          entryPaused: update.entryPaused,
+          salesOpenAt: update.salesOpenAt,
         })),
       onLost: () => setState('offline'),
       onEnd: () => setState('gone'),

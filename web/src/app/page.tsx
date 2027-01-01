@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { PosterArt } from '@/components/poster-art';
+import { ShowName } from '@/components/show-name';
 import { readEvents } from '@/lib/box-office';
 import {
   formatCount,
@@ -68,13 +69,11 @@ function Poster({ event, index }: { event: EventSummary; index: number }) {
             <span className="block font-black text-4xl leading-none">{formatDay(event.startsAt)}</span>
             <span className="block font-bold text-lg leading-tight">{formatMonth(event.startsAt)}</span>
           </p>
-          <div className="@container">
-            <h3 className="wrap-anywhere sign text-[min(3.75rem,24cqw)]">
-              <Link href={`/events/${event.id}`} className="after:absolute after:inset-0">
-                {event.name}
-              </Link>
-            </h3>
-          </div>
+          <ShowName as="h3" name={event.name}>
+            <Link href={`/events/${event.id}`} className="after:absolute after:inset-0">
+              {event.name}
+            </Link>
+          </ShowName>
         </div>
       </div>
       <div className="flex flex-1 flex-col gap-4 px-1 pt-5">

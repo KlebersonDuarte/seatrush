@@ -5,6 +5,7 @@ using SeatRush.Api.Events;
 using SeatRush.Api.Lines;
 using SeatRush.Api.Live;
 using SeatRush.Api.Orders;
+using SeatRush.Api.Organizers;
 using SeatRush.Api.Reservations;
 using SeatRush.Messages;
 using SeatRush.Sales;
@@ -16,7 +17,16 @@ if (args is ["migrate"] or ["migrate", "--demo"])
 {
     var owner = builder.Configuration.RequireDatabase();
     DatabaseSetup.Migrate(owner);
-    if (args.Length == 2) await DatabaseSetup.AddDemonstrationAsync(owner);
+    if (args.Length == 2)
+    {
+        await OrganizerCommand.SaveAsync(builder.Configuration, DatabaseSetup.DemonstrationOrganizer);
+        await DatabaseSetup.AddDemonstrationAsync(owner);
+    }
+    return;
+}
+if (args is ["organizer", var username])
+{
+    await OrganizerCommand.SaveAsync(builder.Configuration, username);
     return;
 }
 
@@ -27,6 +37,7 @@ builder.WebHost.ConfigureKestrel(server =>
 });
 builder.Services.AddSales();
 builder.Services.AddLines();
+builder.Services.AddOrganizers();
 builder.Services.AddRequestLimits();
 builder.Services.AddProblemDetails(problems => problems.CustomizeProblemDetails = Problems.AddDefaultCode);
 builder.Services.Configure<RouteHandlerOptions>(routes => routes.ThrowOnBadRequest = false);
@@ -53,6 +64,8 @@ var app = builder.Build();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapHealthChecks("/health/live", new() { Predicate = _ => false });
 app.MapHealthChecks("/health/ready", new() { Predicate = check => check.Tags.Contains("ready") });
 var api = app.MapGroup("/api/v1");
@@ -61,6 +74,7 @@ api.MapLines();
 api.MapReservations();
 api.MapOrders();
 app.MapHub<RoomHub>("/live/rooms", hub => hub.Transports = HttpTransportType.WebSockets);
+app.MapOrganizers();
 app.MapHub<LineHub>("/live/lines", hub => hub.Transports = HttpTransportType.WebSockets);
 
 app.Run();

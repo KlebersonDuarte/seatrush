@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using SeatRush.Sales.Events;
 using SeatRush.Sales.Orders;
+using SeatRush.Sales.Organizers;
 using SeatRush.Sales.Reservations;
 
 namespace SeatRush.Sales;
@@ -21,7 +22,9 @@ public static class SalesSetup
             .AddSingleton<EventCatalog>()
             .AddSingleton<ReservationStore>()
             .AddSingleton<PaymentStore>()
-            .AddSingleton<OrderStore>();
+            .AddSingleton<OrderStore>()
+            .AddSingleton<OrganizerStore>()
+            .AddSingleton<OwnEventStore>();
     }
 
     public static string RequireDatabase(this IConfiguration configuration) =>

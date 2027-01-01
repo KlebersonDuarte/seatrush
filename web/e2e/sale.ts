@@ -74,9 +74,9 @@ export class OtherBuyer {
     await this.request.delete(`/api/v1/events/${eventId}/line`, { headers: { Cookie: this.cookie } });
   }
 
-  async take(seats: MapSeat[]) {
-    if (!this.isInside) await this.goThroughLine();
-    const response = await this.request.post(`/api/v1/events/${ON_SALE}/reservation`, {
+  async take(seats: MapSeat[], eventId = ON_SALE) {
+    if (!this.isInside) await this.goThroughLine(eventId);
+    const response = await this.request.post(`/api/v1/events/${eventId}/reservation`, {
       headers: { Cookie: this.cookie },
       data: { seats: seats.map(({ id }) => ({ seatId: id, priceType: 'full' })) },
     });
@@ -87,8 +87,8 @@ export class OtherBuyer {
     await this.request.delete(`/api/v1/events/${ON_SALE}/reservation`, { headers: { Cookie: this.cookie } });
   }
 
-  async pay() {
-    await this.request.post(`/api/v1/events/${ON_SALE}/reservation/payment`, {
+  async pay(eventId = ON_SALE) {
+    await this.request.post(`/api/v1/events/${eventId}/reservation/payment`, {
       headers: { Cookie: this.cookie, 'Idempotency-Key': randomUUID() },
       data: { buyerName: 'Ana Synthetic', scenario: 'approve' },
     });

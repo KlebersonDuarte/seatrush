@@ -1,3 +1,4 @@
+import type { SVGProps } from 'react';
 import type { Artwork } from '@/lib/types';
 
 const chance = (seed: number) => {
@@ -13,10 +14,10 @@ const SCENES: Record<Artwork, () => React.ReactNode> = {
   beams: Beams,
 };
 
-export function PosterArt({ artwork, className }: { artwork: Artwork; className?: string }) {
+export function PosterArt({ artwork, ...rest }: { artwork: Artwork } & SVGProps<SVGSVGElement>) {
   const Scene = SCENES[artwork] ?? Beams;
   return (
-    <svg viewBox="0 0 600 800" preserveAspectRatio="xMidYMid slice" className={className} aria-hidden="true">
+    <svg viewBox="0 0 600 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true" {...rest}>
       <Scene />
     </svg>
   );

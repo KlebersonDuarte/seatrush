@@ -14,7 +14,8 @@ export type Line =
   | { stage: 'not_open'; opensAt: string }
   | { stage: 'in_line'; place: LinePlace; isOffline: boolean }
   | { stage: 'time_over' }
-  | { stage: 'ended' };
+  | { stage: 'ended' }
+  | { stage: 'removed' };
 
 export const LOST_PLACE =
   'Your place was lost, because this page was without connection for too long. You entered the line again.';
@@ -53,7 +54,8 @@ export function useLine(event: EventDetails) {
       if (error instanceof ApiProblem && error.code === 'line_not_open' && error.details.opensAt)
         return setLine({ stage: 'not_open', opensAt: error.details.opensAt });
       if (hasCode(error, 'sale_closed')) return setLine({ stage: 'ended' });
-      if (hasCode(error, 'no_line', 'not_found')) return setLine({ stage: 'inside', stay: null });
+      if (hasCode(error, 'not_found')) return setLine({ stage: 'removed' });
+      if (hasCode(error, 'no_line')) return setLine({ stage: 'inside', stay: null });
       setProblem(messageOf(error));
       if (!hasCode(error, 'cookies_blocked')) setTimeout(() => !isOld() && void arrive(), RETRY);
     }
@@ -86,7 +88,7 @@ export function useLine(event: EventDetails) {
     return follow<LinePlace>('/live/lines', event.id, {
       onUpdate: receive,
       onLost: () => setLine((now) => (now.stage === 'in_line' ? { ...now, isOffline: true } : now)),
-      onEnd: () => setLine((now) => (now.stage === 'in_line' ? { stage: 'ended' } : now)),
+      onEnd: () => setLine((now) => (now.stage === 'in_line' ? { stage: 'removed' } : now)),
     });
   }, [event.id, isInLine]);
 

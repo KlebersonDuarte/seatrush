@@ -17,6 +17,7 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+    stop_grace_period: 1m
     mem_limit: 512m
     restart: unless-stopped
 
@@ -47,6 +48,7 @@ services:
     command: [migrate, --demo]
     environment:
       ConnectionStrings__SeatRush: Host=postgres;Database=seatrush;Username=seatrush_owner;Password=${OWNER_PASSWORD:-local-only}
+      Organizer__Password: ${ORGANIZER_PASSWORD:-open-the-stage-door}
     depends_on:
       postgres:
         condition: service_healthy

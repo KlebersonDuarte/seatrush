@@ -11,6 +11,8 @@ public enum LinePhase { None, Closed, Early, Waiting, Called, Inside, Ended }
 
 public sealed record LinePlace(LinePhase Phase, int Position, int People, TimeSpan Left);
 
+public sealed record LineCount(int Waiting, int Called, int Inside);
+
 public sealed class LineUnavailableException(Exception reason) : Exception("The line is unavailable.", reason);
 
 public sealed class WaitingLine(IConnectionMultiplexer redis, IOptions<LineOptions> options)
@@ -31,6 +33,19 @@ public sealed class WaitingLine(IConnectionMultiplexer redis, IOptions<LineOptio
         return await leaving.ExecuteAsync();
     });
 
+    // Only reads. A visit would tell the line that its people are still there.
+    public Task<LineCount> CountAsync(Guid eventId) => AttemptAsync(async database =>
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var keys = Keys(eventId);
+        var (called, inside, seen) = (keys[1], keys[2], keys[3]);
+        var counts = await Task.WhenAll(
+            database.SortedSetLengthAsync(seen, now - Milliseconds(options.Value.AbsenceTime)),
+            database.SortedSetLengthAsync(called, now),
+            database.SortedSetLengthAsync(inside, now));
+        return new LineCount((int)Math.Max(0, counts[0] - counts[1]), (int)counts[1], (int)counts[2]);
+    });
+
     private Task<LinePlace> VisitAsync(string action, Guid eventId, Doors doors, Buyer buyer) =>
         AttemptAsync(async database =>
         {
@@ -41,7 +56,7 @@ public sealed class WaitingLine(IConnectionMultiplexer redis, IOptions<LineOptio
                 HiddenNumber(),
                 new DateTimeOffset(doors.OpensAt).ToUnixTimeMilliseconds(),
                 doors.Limit,
-                doors.HasTickets,
+                doors.HasTickets && !doors.EntryPaused,
                 Milliseconds(options.Value.EarlyTime),
                 Milliseconds(options.Value.TurnTime),
                 Milliseconds(options.Value.StayTime),

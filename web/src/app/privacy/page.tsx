@@ -4,7 +4,7 @@ export const metadata: Metadata = { title: 'Privacy' };
 
 export default function PrivacyPage() {
   return (
-    <article className="mx-auto max-w-[72ch] space-y-4 px-4 pt-10 sm:px-8 [&_h2]:pt-4 [&_h2]:text-3xl">
+    <article className="mx-auto max-w-[72ch] space-y-4 px-4 pt-10 sm:px-8 [&_h2]:pt-4 [&_h2]:text-[min(1.875rem,13vw)]">
       <h1 className="title-big sign">Privacy</h1>
       <p>
         SeatRush is a demonstration. The events are fictitious and no real money is charged, so you can use an
@@ -28,6 +28,12 @@ export default function PrivacyPage() {
       <p>
         The seats you are still choosing stay in this browser tab and disappear when you close it. There is no
         tracking, advertising or service from another company.
+      </p>
+      <h2>Organizers</h2>
+      <p>
+        An organizer has a user name and a password, never an e-mail or a real name. The server keeps only a
+        scrambled version of the password. Signing in creates a cookie that lasts 12 hours or until signing
+        out. Organizers see totals, never the name or the ticket of a buyer.
       </p>
       <h2>Half price</h2>
       <p>

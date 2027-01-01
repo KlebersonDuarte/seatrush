@@ -13,6 +13,7 @@ import { Fader } from './fader';
 import { MessagePage } from './message-page';
 import { type Message, Notice } from './notice';
 import { ShowBanner } from './show-banner';
+import { ShowName } from './show-name';
 
 const RESERVATION_TIME = 300;
 
@@ -174,7 +175,7 @@ export function Checkout({ event }: { event: EventDetails }) {
 
       <aside aria-label="Purchase" className="receipt min-w-0 pb-8 lg:col-start-2 lg:self-start">
         <ShowBanner artwork={event.artwork} className="min-h-40 rounded-t-[10px] p-5 text-haze sm:min-h-48">
-          <h2 className="wrap-anywhere sign text-[min(2.75rem,14vw)]">{event.name}</h2>
+          <ShowName as="h2" name={event.name} className="[--largest:2.75rem]" />
           <p className="mt-2">{event.room}</p>
           <p>{formatMoment(event.startsAt)}</p>
         </ShowBanner>

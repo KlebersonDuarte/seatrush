@@ -1,5 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { expectAccessible, findBrokenWords, findOverflow, SIZES } from './quality';
 import { findFreeSeats, ON_SALE, openMap, reserve, SCHEDULED } from './sale';
 
 const PAGES = [
@@ -10,27 +10,6 @@ const PAGES = [
   '/orders',
   '/privacy',
 ];
-const SIZES = [
-  [320, 640],
-  [768, 1024],
-  [1024, 600],
-  [1440, 900],
-] as const;
-
-const findOverflow = (page: Page) =>
-  page.evaluate(() => {
-    const width = document.documentElement.clientWidth;
-    const cut = [...document.querySelectorAll('main :not(svg, svg *), header *, footer *')].filter(
-      (element) => {
-        const box = element.getBoundingClientRect();
-        if (box.width === 0 || element.classList.contains('sr-only') || element.closest('.fixed'))
-          return false;
-        return box.right > width + 1 || box.left < -1;
-      },
-    );
-    return cut.map((element) => `${element.tagName} ${element.textContent?.slice(0, 40)}`);
-  });
-
 for (const [width, height] of SIZES)
   for (const text of [16, 32])
     test(`fits ${width} px with ${text} px text`, async ({ page }) => {
@@ -68,46 +47,25 @@ test('breaks no word of the titles with large text', async ({ page }) => {
   for (const path of PAGES) {
     await page.goto(path);
     await page.addStyleTag({ content: 'html { font-size: 32px }' });
-    const broken = await page.getByRole('heading').evaluateAll((headings) =>
-      headings.flatMap((heading) => {
-        const text = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode() as Text | null;
-        return [...(text?.data.matchAll(/\S+/g) ?? [])].flatMap((word) => {
-          const range = document.createRange();
-          range.setStart(text as Text, word.index);
-          range.setEnd(text as Text, word.index + word[0].length);
-          return range.getClientRects().length > 1 ? word[0] : [];
-        });
-      }),
-    );
-    expect.soft(broken, path).toEqual([]);
+    expect.soft(await findBrokenWords(page), path).toEqual([]);
   }
 });
 
 test('has no accessibility problems', async ({ page, request }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const check = async (name: string) => {
-    await page.evaluate(() => Promise.allSettled(document.getAnimations().map(({ finished }) => finished)));
-    const { violations } = await new AxeBuilder({ page }).analyze();
-    expect
-      .soft(
-        violations.map(({ id, nodes }) => `${id}: ${nodes[0]?.html.slice(0, 160)}`),
-        name,
-      )
-      .toEqual([]);
-  };
   for (const path of PAGES) {
     await page.goto(path);
     await page.getByRole('heading', { level: 1 }).waitFor();
-    await check(path);
+    await expectAccessible(page, path);
   }
   await reserve(page, await findFreeSeats(request, 'Balcony', 'A', 1));
-  await check('checkout with a reservation');
+  await expectAccessible(page, 'checkout with a reservation');
   await page.getByRole('textbox').fill('Marina Synthetic');
   await page.getByRole('button', { name: /^Pay/ }).click();
   await page.getByRole('heading', { name: 'The seat is yours' }).waitFor();
-  await check('tickets');
+  await expectAccessible(page, 'tickets');
   await page.getByRole('button', { name: 'Cancel order' }).click();
-  await check('cancellation');
+  await expectAccessible(page, 'cancellation');
 });
 
 test('has its own page for unknown addresses', async ({ page }) => {

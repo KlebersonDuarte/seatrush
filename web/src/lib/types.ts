@@ -42,6 +42,7 @@ export interface EventDetails {
   halfPriceTicketsLeft: number;
   halfPriceReservedUntil: string;
   hasLine: boolean;
+  entryPaused: boolean;
   now: string;
   areas: PriceArea[];
 }
@@ -66,11 +67,14 @@ export interface LinePlace {
   secondsLeft: number;
   soldOut: boolean;
   paused: boolean;
+  entryPaused: boolean;
 }
 
 export interface RoomUpdate {
   complete: boolean;
   paused: boolean;
+  entryPaused: boolean;
+  salesOpenAt: string;
   ticketsLeft: number;
   halfPriceTicketsLeft: number;
   seats: { id: string; status: SeatStatus }[];
@@ -122,4 +126,66 @@ export interface OrderSummary {
   status: OrderStatus;
   totalCents: number;
   seats: number;
+}
+
+export interface Room {
+  id: string;
+  name: string;
+  city: string;
+  areas: { area: string; rows: number; seats: number }[];
+}
+
+export interface OwnEvent {
+  id: string;
+  name: string;
+  artwork: Artwork;
+  room: string;
+  city: string;
+  salesOpenAt: string;
+  startsAt: string;
+  status: SaleStatus;
+  admissionLimit: number | null;
+  entryPaused: boolean;
+  totalTickets: number;
+  ticketsSold: number;
+  revenueCents: number;
+}
+
+export interface NewEvent {
+  roomId: string;
+  name: string;
+  artwork: Artwork;
+  admissionLimit: number | null;
+  salesOpenAt: string | null;
+  startsAt: string;
+  prices: { area: string; fullPriceCents: number }[];
+}
+
+export interface AreaSales {
+  area: string;
+  seats: number;
+  full: number;
+  half: number;
+  senior: number;
+  sold: number;
+  held: number;
+}
+
+export interface SalesReport {
+  now: string;
+  status: SaleStatus;
+  salesOpenAt: string;
+  admissionLimit: number | null;
+  entryPaused: boolean;
+  revenueCents: number;
+  returnedTickets: number;
+  returnedCents: number;
+  areas: AreaSales[];
+  pace: number[];
+}
+
+export interface SalesUpdate {
+  paused: boolean;
+  report: SalesReport | null;
+  line: { waiting: number; called: number; inside: number } | null;
 }

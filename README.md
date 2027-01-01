@@ -2,7 +2,7 @@
 
 Numbered seat ticket sales that survive the opening rush. The main promise: **a seat is never sold twice, whatever fails.**
 
-> In development. Parts 1 to 4 of 7 are ready: seats, reservations, simulated payment, tickets, cancellation, the buyer site with a live map and the virtual line. The organizer panel and automatic scaling come next. Shows, people and prices are fictitious.
+> In development. Parts 1 to 5 of 7 are ready: seats, reservations, simulated payment, tickets, cancellation, the buyer site with a live map, the virtual line and the organizer panel. Automatic scaling comes next. Shows, people and prices are fictitious.
 
 ## Run
 
@@ -24,6 +24,18 @@ The site is made with Next.js, Tailwind CSS and Motion. The home page is the fro
 node scripts/crowd.mjs 20
 ```
 
+### Enter as the organizer
+
+Open `http://localhost:4101/organizer` and sign in with the user `demo`. The local password is in `compose.yaml`, next to `Organizer__Password`. There you publish an event, open the sale, pause the entry and watch the room fill from the booth at the back of the house.
+
+There is no public registration. This command creates another account, or replaces the password of an existing one and ends its sessions. The password needs at least 12 characters:
+
+```sh
+docker compose run --rm --env Organizer__Password=choose-your-own-here migrate organizer ana
+```
+
+## API
+
 | Request | Purpose |
 |---|---|
 | `GET /api/v1/events` | Upcoming events |
@@ -39,6 +51,12 @@ node scripts/crowd.mjs 20
 | `GET /api/v1/orders` | Purchases of this buyer |
 | `GET /api/v1/orders/{id}` | Order, payment and tickets. Opened by the cookie or by the `Order-Code` header |
 | `POST /api/v1/orders/{id}/cancellation` | Cancel within 7 days, before the event, with a full refund |
+| `POST`, `GET` and `DELETE /api/v1/organizer/session` | Sign in, see who is signed in, sign out |
+| `GET /api/v1/organizer/rooms` | Rooms to sell |
+| `GET /api/v1/organizer/events` | Own events with their sales |
+| `PUT`, `GET` and `DELETE /api/v1/organizer/events/{id}` | Publish, read, or remove before the opening |
+| `PUT /api/v1/organizer/events/{id}/opening` | Change the opening, or open now |
+| `PUT /api/v1/organizer/events/{id}/entry` | Pause or resume the entry |
 
 Body of a reservation:
 
@@ -94,6 +112,15 @@ stateDiagram-v2
 
 The browser only talks to the site, which forwards `/api` and `/live` to the API. The private link of an order carries its code after `#`, a part that browsers never send to servers.
 
+## How the organizer is protected
+
+- **Each organizer reaches only their own events.** The event of someone else answers as if it did not exist, also in the live channel.
+- **The session can end at any moment.** The browser keeps a random code in a protected cookie, and PostgreSQL keeps only its hash. Signing out or changing the password closes every open panel within a second.
+- **Guessing is slow.** Five attempts at once per user name, then one every 12 seconds. An unknown name takes the same time and receives the same answer as a wrong password.
+- **Other sites cannot send commands.** The session is ignored when the browser says that the request came from another address.
+- **The organizer sees totals, never people.** No name, order or ticket of a buyer reaches the panel.
+- **The pause is stored in PostgreSQL.** It works even while Redis is stopped. Whoever is already inside finishes the purchase.
+
 ## How a payment survives failures
 
 ```mermaid
@@ -138,7 +165,7 @@ npm test
 npm run e2e
 ```
 
-They wait in line and go in when called, buy tickets on a 320 px phone and with the keyboard alone, measure how fast a change reaches another screen, drop connections and answers, enlarge the text, look for accessibility problems with axe and open a room with 10,000 seats.
+They publish a show, follow its sale and pause it, wait in line and go in when called, buy tickets on a 320 px phone and with the keyboard alone, measure how fast a change reaches another screen, drop connections and answers, enlarge the text, look for accessibility problems with axe and open a room with 10,000 seats.
 
 ## Known limits
 
@@ -146,6 +173,8 @@ They wait in line and go in when called, buy tickets on a 320 px phone and with 
 - If Redis loses its data, everyone enters the line again. Reservations and payments are not affected.
 - The sale ends when the event starts. A reservation made before that cannot start a payment afterwards.
 - A payment that never gets an answer stays as `requested` after its order expires. A real provider would need a daily check of these cases.
+- The limit of sign-in attempts is counted by each copy of the API, so it grows with the number of copies.
+- A published event cannot be edited, so nobody buys under one price and reads another. Before the opening it can be removed and published again.
 - The passwords and the pass key in `compose.yaml` are only for local use, and the ports only answer on this computer.
 
 ## License
