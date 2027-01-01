@@ -7,6 +7,7 @@ import { api, messageOf } from '@/lib/api';
 import { formatCount, formatMoment, formatMoney } from '@/lib/format';
 import { isUuid } from '@/lib/ids';
 import type { OrderStatus, OrderSummary } from '@/lib/types';
+import { useReady } from '@/lib/use-ready';
 import { useReturn } from '@/lib/use-time';
 import { type Message, Notice } from './notice';
 import { PosterArt } from './poster-art';
@@ -98,6 +99,7 @@ export function OrderList() {
 
 function OpenOrder() {
   const router = useRouter();
+  const isReady = useReady();
   const [message, setMessage] = useState<Message | null>(null);
 
   const open = (submit: SubmitEvent<HTMLFormElement>) => {
@@ -111,7 +113,11 @@ function OpenOrder() {
   };
 
   return (
-    <form onSubmit={open} className="min-w-0 space-y-4 self-start rounded-xl bg-pit p-5 sm:p-6">
+    <form
+      onSubmit={open}
+      inert={!isReady}
+      className="min-w-0 space-y-4 self-start rounded-xl bg-pit p-5 sm:p-6"
+    >
       <h2 className="text-[min(1.875rem,11vw)]">Bought on another device?</h2>
       <p className="text-mist">Both values are on the purchase page.</p>
       <label className="block">

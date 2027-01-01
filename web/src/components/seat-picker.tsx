@@ -11,6 +11,7 @@ import { loadChoices, saveChoices } from '@/lib/tab-storage';
 import type { EventDetails, MapSeat, PriceType, Reservation } from '@/lib/types';
 import type { Line } from '@/lib/use-line';
 import { type LiveState, useLiveRoom } from '@/lib/use-live-room';
+import { useReady } from '@/lib/use-ready';
 import { useCountdown, useReturn } from '@/lib/use-time';
 import { Fader } from './fader';
 import { RemovedEvent } from './message-page';
@@ -50,6 +51,7 @@ export function SeatPicker({
   onTimeOver: () => void;
 }) {
   const router = useRouter();
+  const isReady = useReady();
   const room = useLiveRoom(event, seats);
   const layout = useMemo(() => layOutRoom(seats, event.areas), [seats, event.areas]);
   const places = useMemo(
@@ -259,11 +261,13 @@ export function SeatPicker({
   const isPaused = room.entryPaused && !event.hasLine && event.status === 'on_sale' && !reservation;
   const connection = LIVE_NOTICE[room.state] ?? (isPaused ? ENTRY_PAUSED : undefined);
   const missing = count - choices.size;
+  const canTouchMap = isReady && line.stage !== 'checking';
   const isChoosing = event.status === 'on_sale' && line.stage === 'inside' && !reservation;
 
   return (
     <div
       data-page-show={event.artwork}
+      inert={!isReady}
       className="mx-auto grid max-w-[128rem] gap-6 px-4 sm:px-8 md:grid-cols-2 lg:h-[calc(100dvh-4.5rem)] lg:min-h-[52rem] lg:grid-cols-[minmax(0,1fr)_25rem] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto] lg:gap-x-8 lg:gap-y-5 xl:grid-cols-[minmax(0,1fr)_29rem]"
     >
       <ShowBanner
@@ -312,7 +316,11 @@ export function SeatPicker({
         className="scroll-mb-36 flex min-h-0 min-w-0 flex-col gap-3 md:col-span-2 lg:col-span-1 lg:col-start-1 lg:row-span-4 lg:row-start-1 lg:pb-5"
       >
         <Notice message={connection ? { text: connection, isProblem: true } : null} />
-        <div className="flex min-h-0 flex-1 flex-col [&>*]:flex-1">
+        <div
+          data-dimmed={!canTouchMap || undefined}
+          inert={!canTouchMap}
+          className="flex min-h-0 flex-1 flex-col transition-opacity duration-500 data-dimmed:opacity-50 [&>*]:flex-1"
+        >
           <RoomMap layout={layout} areas={event.areas} lookOf={lookOf} lit={lit} onToggle={toggle} />
         </div>
       </section>

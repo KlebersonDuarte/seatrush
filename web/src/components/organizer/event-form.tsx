@@ -16,6 +16,7 @@ import { formatCount, formatDay, formatMoment, formatMoney, formatMonth } from '
 import { organizer, signInAgain } from '@/lib/organizer';
 import { createKey, loadDraft, saveDraft } from '@/lib/tab-storage';
 import type { Artwork, NewEvent, Room } from '@/lib/types';
+import { useReady } from '@/lib/use-ready';
 import { Notice } from '../notice';
 import { PosterArt } from '../poster-art';
 import { ShowName } from '../show-name';
@@ -47,6 +48,7 @@ interface Props {
 
 export function EventForm({ rooms, today, startsAt, salesOpenAt }: Props) {
   const router = useRouter();
+  const isReady = useReady();
   const form = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState<EventDraft>(() => ({
     id: '',
@@ -137,7 +139,7 @@ export function EventForm({ rooms, today, startsAt, salesOpenAt }: Props) {
       data-page-show={draft.artwork}
       className="mx-auto grid max-w-[88rem] gap-x-14 gap-y-8 px-4 pt-6 sm:px-8 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_min(26rem,36vw)]"
     >
-      <form ref={form} className="min-w-0" onSubmit={publish} noValidate>
+      <form ref={form} className="min-w-0" onSubmit={publish} noValidate inert={!isReady}>
         <h1 className="title-big sign">Publish a new event</h1>
         <p className="mt-3 max-w-[60ch] text-mist">
           Everyone sees it in the box office right away. After that, only the opening of the sale can change,

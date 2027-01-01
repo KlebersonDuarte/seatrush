@@ -7,6 +7,7 @@ import { localTime } from '@/lib/event-draft';
 import { formatMoment, formatMoney } from '@/lib/format';
 import { organizer, signInAgain } from '@/lib/organizer';
 import type { OwnEvent } from '@/lib/types';
+import { useReady } from '@/lib/use-ready';
 import { type Message, Notice } from '../notice';
 import { CUE_NAMES, type Cue, CueLight } from './cue-light';
 
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export function CueDesk({ own, cue: reported, salesOpenAt, revenue, sold, isStale }: Props) {
+  const isReady = useReady();
   const [wanted, setWanted] = useState<Cue | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
@@ -54,7 +56,7 @@ export function CueDesk({ own, cue: reported, salesOpenAt, revenue, sold, isStal
   };
 
   return (
-    <section aria-label="Sale control">
+    <section aria-label="Sale control" inert={!isReady}>
       <div className="flex items-center gap-5">
         <CueLight cue={cue} className="size-24 shrink-0 sm:size-28" />
         <div className="min-w-0" aria-live="polite">
