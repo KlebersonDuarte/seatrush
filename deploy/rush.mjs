@@ -23,6 +23,7 @@ const run = promisify(execFile);
 const count = { arrived: 0, waiting: 0, inside: 0, paid: 0, declined: 0, soldOut: 0, lost: 0 };
 const answers = { total: 0, times: [], failures: new Map(), reconnections: 0, disputes: 0 };
 const bought = [];
+const surprises = [];
 const copies = [];
 const timeOf = (moment) => `${((moment - opensAt) / 1_000).toFixed(0)}s`;
 
@@ -38,6 +39,15 @@ const query = (sql) =>
 
 function noteFailure(reason) {
   answers.failures.set(reason, (answers.failures.get(reason) ?? 0) + 1);
+}
+
+// A copy can leave at any moment and take its log away, so the reason is read right now.
+async function noteSurprise(request) {
+  surprises.push(`${timeOf(Date.now())} ${request}`);
+  if (surprises.length > 3) return;
+  const log = await kubectl('logs', '--selector', 'app=api', '--since', '20s', '--tail', '-1').catch(() => '');
+  const [, reason] = log.match(/fail: Microsoft\.AspNetCore\.Diagnostics.*\n((?: {6}.*\n?){1,14})/) ?? [];
+  console.log(`   unexpected error in ${request}\n${reason ?? '      The reason was not found in the log.'}`);
 }
 
 class Visitor {
@@ -58,8 +68,11 @@ class Visitor {
         answers.times.push(performance.now() - started);
         for (const cookie of response.headers.getSetCookie()) this.keep(cookie);
         const content = text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : null;
-        if (response.status < 500 && response.status !== 429) return { status: response.status, body: content };
+        // The API always explains a 404. Without an explanation, it came from an entrance that is still starting.
+        const answered = response.status < 500 && response.status !== 429 && (response.status !== 404 || content);
+        if (answered) return { status: response.status, body: content };
         noteFailure(`HTTP ${response.status} ${content?.code ?? 'from the entrance'}`);
+        if (content?.code === 'unexpected_error') noteSurprise(`${method} ${path.replaceAll(event, '{event}')}`);
       } catch (error) {
         answers.total++;
         noteFailure(error.cause?.code ?? error.name);
@@ -303,9 +316,13 @@ async function publish() {
 }
 
 async function kill(name) {
-  const inNode = (...args) => run('docker', ['exec', node, 'crictl', ...args]);
-  const { stdout } = await inNode('ps', '-q', '--label', `io.kubernetes.container.name=${name}`);
-  const containers = stdout.trim().split('\n').filter(Boolean);
+  const inNode = (...args) => run('docker', ['exec', node, 'crictl', '--timeout', '60s', ...args]);
+  let containers = [];
+  while (containers.length === 0) {
+    const { stdout } = await inNode('ps', '-q', '--label', `io.kubernetes.container.name=${name}`);
+    containers = stdout.trim().split('\n').filter(Boolean);
+    if (containers.length === 0) await sleep(1_000);
+  }
   await inNode('stop', '--timeout', '0', ...containers);
   console.log(`   ${timeOf(Date.now())}: killed ${name} (${containers.length} containers)`);
   return Date.now();
@@ -402,10 +419,11 @@ const unfinished = visits.filter(({ status }) => status === 'rejected');
 checks.push({ name: 'people who could not finish', found: unfinished.length, expected: 0, ok: unfinished.length === 0 });
 const failed = [...answers.failures.values()].reduce((sum, value) => sum + value, 0);
 const peak = Math.max(...copies.map(({ ready }) => ready));
+checks.push({ name: 'unexpected errors of the API', found: surprises.length, expected: 0, ok: surprises.length === 0 });
 if (mode !== 'failures') checks.push({ name: 'failed requests', found: failed, expected: 0, ok: failed === 0 });
 for (const { name, found, expected, ok } of checks)
   console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}: ${found}${ok ? '' : ` (expected ${expected})`}`);
-for (const reason of new Set(unfinished.map(({ reason }) => reason.message))) console.log(`       ${reason}`);
+for (const reason of new Set([...surprises, ...unfinished.map(({ reason }) => reason.message)])) console.log(`       ${reason}`);
 
 const sorted = answers.times.sort((a, b) => a - b);
 const percentile = (part) => `${Math.round(sorted[Math.floor(sorted.length * part)])} ms`;
