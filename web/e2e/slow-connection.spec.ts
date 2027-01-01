@@ -57,6 +57,7 @@ test('can be read by everyone before its code arrives', async ({ organizer, page
     [page, ['/', `/events/${ON_SALE}`, `/events/${SCHEDULED}`, '/orders', '/organizer/sign-in']],
     [organizer, ['/organizer', '/organizer/new', `/organizer/events/${id}`]],
   ] as const) {
+    await screen.emulateMedia({ reducedMotion: 'reduce' });
     await screen.route('**/*.js*', (route) => route.abort());
     for (const path of paths) {
       await screen.goto(path);

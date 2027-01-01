@@ -316,9 +316,9 @@ export function SeatPicker({
       >
         <Notice message={connection ? { text: connection, isProblem: true } : null} />
         <div
-          data-dimmed={!canTouchMap || undefined}
+          data-waiting={!canTouchMap || undefined}
           inert={!canTouchMap}
-          className="flex min-h-0 flex-1 flex-col transition-opacity duration-500 data-dimmed:opacity-50 [&>*]:flex-1"
+          className="flex min-h-0 flex-1 flex-col transition-[filter] duration-500 data-waiting:grayscale [&>*]:flex-1"
         >
           <RoomMap layout={layout} areas={event.areas} lookOf={lookOf} lit={lit} onToggle={toggle} />
         </div>
