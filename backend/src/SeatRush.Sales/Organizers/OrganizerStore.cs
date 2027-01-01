@@ -9,6 +9,28 @@ public sealed record Credentials(Guid Id, string PasswordHash);
 
 public sealed class OrganizerStore(NpgsqlDataSource database)
 {
+    // Each attempt costs one interval. The name is refused while it owes more than the attempts it may do at once.
+    public async Task<bool> CountAttemptAsync(
+        string username, int atOnce, TimeSpan interval, CancellationToken cancellation)
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellation);
+        return await connection.ExecuteScalarAsync<bool>(new CommandDefinition("""
+            WITH forgotten AS (
+                DELETE FROM sign_in_attempts WHERE username IN (
+                    SELECT username FROM sign_in_attempts
+                    WHERE forgotten_at <= clock_timestamp() AND username <> @username
+                    LIMIT 100 FOR UPDATE SKIP LOCKED)
+            ), counted AS (
+                INSERT INTO sign_in_attempts AS a (username, forgotten_at) VALUES (@username, clock_timestamp() + @interval)
+                ON CONFLICT (username) DO UPDATE
+                    SET forgotten_at = greatest(a.forgotten_at, clock_timestamp()) + @interval
+                    WHERE greatest(a.forgotten_at, clock_timestamp()) + @interval <= clock_timestamp() + @interval * @atOnce
+                RETURNING 1
+            )
+            SELECT EXISTS (SELECT FROM counted)
+            """, new { username, atOnce, interval }, cancellationToken: cancellation));
+    }
+
     public async Task<Credentials?> FindCredentialsAsync(string username, CancellationToken cancellation)
     {
         await using var connection = await database.OpenConnectionAsync(cancellation);

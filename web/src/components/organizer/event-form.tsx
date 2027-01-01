@@ -16,6 +16,7 @@ import { formatCount, formatDay, formatMoment, formatMoney, formatMonth } from '
 import { organizer, signInAgain } from '@/lib/organizer';
 import { createKey, loadDraft, saveDraft } from '@/lib/tab-storage';
 import type { Artwork, NewEvent, Room } from '@/lib/types';
+import { useReady } from '@/lib/use-ready';
 import { Notice } from '../notice';
 import { PosterArt } from '../poster-art';
 import { ShowName } from '../show-name';
@@ -47,6 +48,7 @@ interface Props {
 
 export function EventForm({ rooms, today, startsAt, salesOpenAt }: Props) {
   const router = useRouter();
+  const isReady = useReady();
   const form = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState<EventDraft>(() => ({
     id: '',
@@ -144,190 +146,192 @@ export function EventForm({ rooms, today, startsAt, salesOpenAt }: Props) {
           so check the prices and the date.
         </p>
 
-        <Part title="The show">
-          <Field name="name" label="Name of the show" problem={problems.name}>
-            {(props) => (
-              <input
-                {...props}
-                className="field text-lg"
-                maxLength={80}
-                autoComplete="off"
-                value={draft.name}
-                onChange={({ target }) => change({ name: target.value }, 'name')}
-              />
-            )}
-          </Field>
-          <fieldset data-field="artwork">
-            <legend className="mb-2 font-bold">Poster</legend>
-            <div className="grid grid-cols-2 gap-3 min-[26rem]:grid-cols-4 sm:gap-4">
-              {POSTERS.map(([artwork, name]) => (
-                <label key={artwork} data-show={artwork} className="pick cursor-pointer rounded-md">
-                  <input
-                    type="radio"
-                    name="artwork"
-                    className="sr-only"
-                    checked={draft.artwork === artwork}
-                    onChange={() => change({ artwork })}
-                  />
-                  <PosterArt artwork={artwork} className="aspect-[4/5] w-full rounded-sm" />
-                  <span className="block px-1 pt-1.5 pb-1 text-sm leading-tight">{name}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        </Part>
-
-        <Part title="The room">
-          <fieldset data-field="roomId">
-            <legend className="sr-only">Room</legend>
-            <div className="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] sm:gap-4">
-              {rooms.map((option) => (
-                <label
-                  key={option.id}
-                  className="pick flex cursor-pointer flex-col gap-3 rounded-md bg-pit p-4"
-                >
-                  <input
-                    type="radio"
-                    name="room"
-                    className="sr-only"
-                    checked={option.id === room.id}
-                    onChange={() => change({ roomId: option.id }, 'roomId', 'prices', 'startsAt')}
-                  />
-                  <RoomPlan room={option} className="h-28 w-full" />
-                  <span>
-                    <span className="block font-bold">{option.name}</span>
-                    <span className="text-mist">
-                      {option.city},{' '}
-                      {formatCount(
-                        option.areas.reduce((sum, area) => sum + area.seats, 0),
-                        'seat',
-                      )}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </div>
-            <Problem id="roomId-problem" text={problems.roomId} />
-          </fieldset>
-        </Part>
-
-        <Part title="When" note="All times are São Paulo time.">
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-5 sm:grid-cols-2">
-            <Field name="startsAt" label="The show starts" problem={problems.startsAt}>
+        <div inert={!isReady}>
+          <Part title="The show">
+            <Field name="name" label="Name of the show" problem={problems.name}>
               {(props) => (
                 <input
                   {...props}
-                  type="datetime-local"
-                  className="field text-[min(1rem,5.5vw)]"
-                  min={today}
-                  value={draft.startsAt}
-                  onChange={({ target }) => change({ startsAt: target.value }, 'startsAt', 'salesOpenAt')}
+                  className="field text-lg"
+                  maxLength={80}
+                  autoComplete="off"
+                  value={draft.name}
+                  onChange={({ target }) => change({ name: target.value }, 'name')}
                 />
               )}
             </Field>
-            {!draft.opensNow && (
-              <Field name="salesOpenAt" label="The sale opens" problem={problems.salesOpenAt}>
+            <fieldset data-field="artwork">
+              <legend className="mb-2 font-bold">Poster</legend>
+              <div className="grid grid-cols-2 gap-3 min-[26rem]:grid-cols-4 sm:gap-4">
+                {POSTERS.map(([artwork, name]) => (
+                  <label key={artwork} data-show={artwork} className="pick cursor-pointer rounded-md">
+                    <input
+                      type="radio"
+                      name="artwork"
+                      className="sr-only"
+                      checked={draft.artwork === artwork}
+                      onChange={() => change({ artwork })}
+                    />
+                    <PosterArt artwork={artwork} className="aspect-[4/5] w-full rounded-sm" />
+                    <span className="block px-1 pt-1.5 pb-1 text-sm leading-tight">{name}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </Part>
+
+          <Part title="The room">
+            <fieldset data-field="roomId">
+              <legend className="sr-only">Room</legend>
+              <div className="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] sm:gap-4">
+                {rooms.map((option) => (
+                  <label
+                    key={option.id}
+                    className="pick flex cursor-pointer flex-col gap-3 rounded-md bg-pit p-4"
+                  >
+                    <input
+                      type="radio"
+                      name="room"
+                      className="sr-only"
+                      checked={option.id === room.id}
+                      onChange={() => change({ roomId: option.id }, 'roomId', 'prices', 'startsAt')}
+                    />
+                    <RoomPlan room={option} className="h-28 w-full" />
+                    <span>
+                      <span className="block font-bold">{option.name}</span>
+                      <span className="text-mist">
+                        {option.city},{' '}
+                        {formatCount(
+                          option.areas.reduce((sum, area) => sum + area.seats, 0),
+                          'seat',
+                        )}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <Problem id="roomId-problem" text={problems.roomId} />
+            </fieldset>
+          </Part>
+
+          <Part title="When" note="All times are São Paulo time.">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-5 sm:grid-cols-2">
+              <Field name="startsAt" label="The show starts" problem={problems.startsAt}>
                 {(props) => (
                   <input
                     {...props}
                     type="datetime-local"
                     className="field text-[min(1rem,5.5vw)]"
                     min={today}
-                    value={draft.salesOpenAt}
-                    onChange={({ target }) => change({ salesOpenAt: target.value }, 'salesOpenAt')}
+                    value={draft.startsAt}
+                    onChange={({ target }) => change({ startsAt: target.value }, 'startsAt', 'salesOpenAt')}
                   />
                 )}
               </Field>
-            )}
-          </div>
-          <Check
-            checked={draft.opensNow}
-            onChange={(opensNow) => change({ opensNow }, 'salesOpenAt', 'startsAt')}
-          >
-            Open the sale right after publishing
-          </Check>
-          <p className="text-mist text-sm">
-            The sale opens at least 48 hours before the show. The law keeps 40% of the tickets for half price
-            until then.
-          </p>
-        </Part>
-
-        <Part title="Prices">
-          <div data-field="prices" className="grid gap-5 sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
-            {room.areas.map(({ area, seats: count }) => {
-              const typed = draft.prices[area] ?? '';
-              const cents = parsePrice(typed);
-              const isWrong = Boolean(problems.prices?.startsWith(`${area}:`));
-              return (
-                <label key={area} className="block">
-                  <span className="font-bold">{area}</span>{' '}
-                  <span className="text-mist">{formatCount(count, 'seat')}</span>
-                  <span className="mt-1.5 flex items-center gap-2">
-                    <span aria-hidden="true">R$</span>
+              {!draft.opensNow && (
+                <Field name="salesOpenAt" label="The sale opens" problem={problems.salesOpenAt}>
+                  {(props) => (
                     <input
-                      className="field text-lg tabular-nums"
-                      inputMode="decimal"
-                      autoComplete="off"
-                      maxLength={12}
-                      aria-label={`Full price for ${area}, in reais`}
-                      aria-invalid={isWrong}
-                      aria-describedby={isWrong ? 'prices-problem' : undefined}
-                      value={typed}
-                      onChange={({ target }) =>
-                        change({ prices: { ...draft.prices, [area]: target.value } }, 'prices')
-                      }
+                      {...props}
+                      type="datetime-local"
+                      className="field text-[min(1rem,5.5vw)]"
+                      min={today}
+                      value={draft.salesOpenAt}
+                      onChange={({ target }) => change({ salesOpenAt: target.value }, 'salesOpenAt')}
                     />
-                  </span>
-                  <span className="mt-1.5 block min-h-6 text-mist text-sm">
-                    {cents !== null &&
-                      !checkPrice(typed) &&
-                      `Half price: ${formatMoney(Math.floor(cents / 2))}`}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-          <Problem id="prices-problem" text={problems.prices} />
-        </Part>
-
-        <Part title="The line at the door">
-          <Check checked={draft.hasLine} onChange={(hasLine) => change({ hasLine }, 'admissionLimit')}>
-            Use a waiting line, for shows many people want
-          </Check>
-          {draft.hasLine && (
-            <div className="max-w-xs animate-rise">
-              <Field
-                name="admissionLimit"
-                label="People choosing seats at the same time"
-                problem={problems.admissionLimit}
-              >
-                {(props) => (
-                  <input
-                    {...props}
-                    className="field text-lg tabular-nums"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    maxLength={4}
-                    value={draft.admissionLimit}
-                    onChange={({ target }) => change({ admissionLimit: target.value }, 'admissionLimit')}
-                  />
-                )}
-              </Field>
+                  )}
+                </Field>
+              )}
             </div>
-          )}
-        </Part>
+            <Check
+              checked={draft.opensNow}
+              onChange={(opensNow) => change({ opensNow }, 'salesOpenAt', 'startsAt')}
+            >
+              Open the sale right after publishing
+            </Check>
+            <p className="text-mist text-sm">
+              The sale opens at least 48 hours before the show. The law keeps 40% of the tickets for half
+              price until then.
+            </p>
+          </Part>
 
-        <div className="mt-10 space-y-5">
-          <div role="alert">
-            {failure && <p className="animate-rise border-tally border-l-4 bg-pit px-4 py-3">{failure}</p>}
+          <Part title="Prices">
+            <div data-field="prices" className="grid gap-5 sm:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]">
+              {room.areas.map(({ area, seats: count }) => {
+                const typed = draft.prices[area] ?? '';
+                const cents = parsePrice(typed);
+                const isWrong = Boolean(problems.prices?.startsWith(`${area}:`));
+                return (
+                  <label key={area} className="block">
+                    <span className="font-bold">{area}</span>{' '}
+                    <span className="text-mist">{formatCount(count, 'seat')}</span>
+                    <span className="mt-1.5 flex items-center gap-2">
+                      <span aria-hidden="true">R$</span>
+                      <input
+                        className="field text-lg tabular-nums"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        maxLength={12}
+                        aria-label={`Full price for ${area}, in reais`}
+                        aria-invalid={isWrong}
+                        aria-describedby={isWrong ? 'prices-problem' : undefined}
+                        value={typed}
+                        onChange={({ target }) =>
+                          change({ prices: { ...draft.prices, [area]: target.value } }, 'prices')
+                        }
+                      />
+                    </span>
+                    <span className="mt-1.5 block min-h-6 text-mist text-sm">
+                      {cents !== null &&
+                        !checkPrice(typed) &&
+                        `Half price: ${formatMoney(Math.floor(cents / 2))}`}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            <Problem id="prices-problem" text={problems.prices} />
+          </Part>
+
+          <Part title="The line at the door">
+            <Check checked={draft.hasLine} onChange={(hasLine) => change({ hasLine }, 'admissionLimit')}>
+              Use a waiting line, for shows many people want
+            </Check>
+            {draft.hasLine && (
+              <div className="max-w-xs animate-rise">
+                <Field
+                  name="admissionLimit"
+                  label="People choosing seats at the same time"
+                  problem={problems.admissionLimit}
+                >
+                  {(props) => (
+                    <input
+                      {...props}
+                      className="field text-lg tabular-nums"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={4}
+                      value={draft.admissionLimit}
+                      onChange={({ target }) => change({ admissionLimit: target.value }, 'admissionLimit')}
+                    />
+                  )}
+                </Field>
+              </div>
+            )}
+          </Part>
+
+          <div className="mt-10 space-y-5">
+            <div role="alert">
+              {failure && <p className="animate-rise border-tally border-l-4 bg-pit px-4 py-3">{failure}</p>}
+            </div>
+            <button
+              type="submit"
+              className="button button-main min-h-14 w-full px-10 text-lg sm:w-auto"
+              disabled={isBusy || !draft.id}
+            >
+              {isBusy ? 'Publishing' : 'Publish event'}
+            </button>
           </div>
-          <button
-            type="submit"
-            className="button button-main min-h-14 w-full px-10 text-lg sm:w-auto"
-            disabled={isBusy || !draft.id}
-          >
-            {isBusy ? 'Publishing' : 'Publish event'}
-          </button>
         </div>
       </form>
 

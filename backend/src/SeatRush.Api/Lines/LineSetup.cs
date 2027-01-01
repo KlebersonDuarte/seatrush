@@ -6,7 +6,7 @@ namespace SeatRush.Api.Lines;
 
 public static class LineSetup
 {
-    private const int Patience = 1_000;
+    private const int Patience = 3_000;
 
     public static IServiceCollection AddLines(this IServiceCollection services)
     {

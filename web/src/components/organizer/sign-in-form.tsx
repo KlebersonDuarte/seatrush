@@ -4,10 +4,12 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useRef, useState } from 'react';
 import { messageOf } from '@/lib/api';
 import { organizer } from '@/lib/organizer';
+import { useReady } from '@/lib/use-ready';
 import { Notice } from '../notice';
 
 export function SignInForm({ next }: { next: string }) {
   const router = useRouter();
+  const isReady = useReady();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isShown, setIsShown] = useState(false);
@@ -33,7 +35,7 @@ export function SignInForm({ next }: { next: string }) {
   };
 
   return (
-    <form className="mt-7 space-y-5" onSubmit={signIn} noValidate>
+    <form className="mt-7 space-y-5" onSubmit={signIn} noValidate inert={!isReady}>
       <label className="block">
         <span className="mb-1.5 block font-bold">User name</span>
         <input

@@ -16,8 +16,10 @@ public abstract record SignInResult
 public sealed partial class OrganizerAccounts(OrganizerStore store) : IDisposable
 {
     public static readonly TimeSpan SessionTime = TimeSpan.FromHours(12);
+    public static readonly TimeSpan AttemptInterval = TimeSpan.FromSeconds(12);
     public const int ShortestPassword = 12;
     private const int LongestPassword = 128;
+    private const int AttemptsAtOnce = 5;
     private const int HashesAtOnce = 4;
     private const int HashesWaiting = 20;
 
@@ -28,21 +30,14 @@ public sealed partial class OrganizerAccounts(OrganizerStore store) : IDisposabl
     private static readonly string NobodysHash = Hasher.HashPassword(Nobody, SessionCode.Create());
 
     private readonly ConcurrencyLimiter work = new(new() { PermitLimit = HashesAtOnce, QueueLimit = HashesWaiting });
-    private readonly PartitionedRateLimiter<string> attempts = PartitionedRateLimiter.Create<string, string>(username =>
-        RateLimitPartition.GetTokenBucketLimiter(username, _ => new()
-        {
-            TokenLimit = 5,
-            TokensPerPeriod = 1,
-            ReplenishmentPeriod = TimeSpan.FromSeconds(12)
-        }));
 
     public async Task<SignInResult> SignInAsync(string username, string password, CancellationToken cancellation)
     {
         var name = username.Trim().ToLowerInvariant();
         if (!Username().IsMatch(name) || password.Length is 0 or > LongestPassword) return new SignInResult.WrongCredentials();
 
-        using var attempt = attempts.AttemptAcquire(name);
-        if (!attempt.IsAcquired) return new SignInResult.TooManyAttempts();
+        if (!await store.CountAttemptAsync(name, AttemptsAtOnce, AttemptInterval, cancellation))
+            return new SignInResult.TooManyAttempts();
         using var turn = await work.AcquireAsync(1, cancellation);
         if (!turn.IsAcquired) return new SignInResult.TooManyAttempts();
 
@@ -73,11 +68,7 @@ public sealed partial class OrganizerAccounts(OrganizerStore store) : IDisposabl
         await store.SavePasswordAsync(username, Hasher.HashPassword(Nobody, password), cancellation);
     }
 
-    public void Dispose()
-    {
-        work.Dispose();
-        attempts.Dispose();
-    }
+    public void Dispose() => work.Dispose();
 
     [GeneratedRegex(@"\A[a-z0-9][a-z0-9._-]{2,39}\z")]
     private static partial Regex Username();

@@ -1,0 +1,37 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: seatrush
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels: { app: migrate }
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: migrate
+          image: seatrush-api:local
+          imagePullPolicy: Never
+          args: [migrate, --demo]
+          env:
+            - name: PASSWORD
+              valueFrom: { secretKeyRef: { name: passwords, key: owner } }
+            - name: Organizer__Password
+              valueFrom: { secretKeyRef: { name: passwords, key: organizer } }
+            - name: ConnectionStrings__SeatRush
+              value: Host=postgres;Database=seatrush;Username=seatrush_owner;Password=$(PASSWORD)
+          resources:
+            requests: { cpu: 100m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

@@ -66,6 +66,8 @@
           "dbup-postgresql": "[7.0.1, )"
         }
       }
-    }
+    },
+    "net10.0/linux-arm64": {},
+    "net10.0/linux-x64": {}
   }
 }

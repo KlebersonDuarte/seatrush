@@ -2,7 +2,7 @@
 
 Numbered seat ticket sales that survive the opening rush. The main promise: **a seat is never sold twice, whatever fails.**
 
-> In development. Parts 1 to 5 of 7 are ready: seats, reservations, simulated payment, tickets, cancellation, the buyer site with a live map, the virtual line and the organizer panel. Automatic scaling comes next. Shows, people and prices are fictitious.
+> In development. Parts 1 to 6 of 7 are ready: seats, reservations, simulated payment, tickets, cancellation, the buyer site with a live map, the virtual line, the organizer panel and automatic scaling in Kubernetes. The final review comes next. Shows, people and prices are fictitious.
 
 ## Run
 
@@ -33,6 +33,26 @@ There is no public registration. This command creates another account, or replac
 ```sh
 docker compose run --rm --env Organizer__Password=choose-your-own-here migrate organizer ana
 ```
+
+## Run the rush in Kubernetes
+
+The same system also runs in a local Kubernetes cluster, where 3,000 synthetic people dispute 1,000 seats. It needs Docker with 3 GB of free memory, and nothing else is installed. The first time takes a few minutes.
+
+```sh
+docker compose --file deploy/compose.yaml run --rm cluster up
+docker compose --file deploy/compose.yaml run --rm cluster rush
+```
+
+The site answers at `http://localhost:4120`. Each simulation follows the path of the site: waits in line through a live channel, watches the map, chooses seats, pays and receives the tickets. At the end it compares the database with the tickets that the buyers received.
+
+| Command | What it does |
+|---|---|
+| `up` | Creates the cluster, or updates it after a change in the code |
+| `rush [people]` | Opens a sale and waits for the extra copies to come and go |
+| `update [people]` | The same, replacing every copy in the middle of the sale |
+| `failures [people]` | The same, killing each service in the middle of the sale |
+| `status` | Copies, memory and processor in use |
+| `stop` and `down` | Turn off and keep the data, or remove everything |
 
 ## API
 
@@ -143,6 +163,44 @@ flowchart LR
 
 The worker erases the name, the order code and the tickets 30 days after the event. It works in small batches, so a large event or a locked order does not stop it. The API connects with a database user that cannot change prices, past orders or the structure. The buyer code is stored only as a hash.
 
+## How it runs in Kubernetes
+
+```mermaid
+flowchart LR
+    People --> T[Traefik × 2]
+    T --> W[Site × 2]
+    T --> A[API × 2 to 6]
+    W --> A
+    H[Autoscaler] -.->|processor in use| A
+    A --> P[(PostgreSQL)]
+    A --> R[(Redis)]
+    K[Worker × 2] --> P
+    K <--> M[[RabbitMQ]]
+    M <--> S[Payment simulator]
+```
+
+- **Copies arrive before the opening.** People waiting already use the processor of the API, so the line itself asks for more copies. They leave one by one when it gets calm.
+- **A copy leaves without hanging up on anyone.** It stops receiving visitors, finishes what it started and then closes. The pages open their live channel again in another copy.
+- **A copy is ready while it can answer, even without the database.** Otherwise every copy would leave at once, and people would see an error instead of an explanation. It only needs the database to start.
+- **The worker has a fixed number of copies.** With 3,000 people, at most 4 payment requests waited, for less than a second. Scaling it would solve nothing.
+- **Closed by default.** No container runs as root, writes to its own disk unless it is a database or a cache, or receives a token of the cluster unless it needs one. The entrance can read the passwords of the namespace, because Traefik requires it, but the network keeps it away from the databases. The databases only accept the programs that use them.
+- **Passwords are created inside the cluster** the first time, and never written in the repository.
+
+### Measured result
+
+3,000 synthetic people and 1,000 seats, on one computer with a 6-core i7-8700K and 16 GB, which also ran the simulation. The numbers describe this computer, not a real server.
+
+| | Normal sale | Services killed | Every copy replaced |
+|---|---|---|---|
+| Seats sold twice | 0 | 0 | 0 |
+| Paid orders lost | 0 | 0 | 0 |
+| Tickets sold | 1,000 | 1,000 | 1,000 |
+| Requests that failed | 0 of 14,705 | 377 of 17,132, repeated until they worked | 0, in three sales in a row |
+| 95% of the answers in up to | 82 ms | 919 ms | 240 to 389 ms |
+| Copies of the API | 2 → 6 → 2 | 2 → 6 | 2 → 7 |
+
+In the second sale, Redis, both workers, every copy of the API, RabbitMQ, PostgreSQL, the payment simulator and the entrance were killed without warning, one every 9 seconds. The check was also tested: with data damaged on purpose, it fails.
+
 ## Test
 
 Requires the .NET 10 SDK and Docker. The tests use a real PostgreSQL, a real RabbitMQ and a real Redis.
@@ -173,7 +231,8 @@ They publish a show, follow its sale and pause it, wait in line and go in when c
 - If Redis loses its data, everyone enters the line again. Reservations and payments are not affected.
 - The sale ends when the event starts. A reservation made before that cannot start a payment afterwards.
 - A payment that never gets an answer stays as `requested` after its order expires. A real provider would need a daily check of these cases.
-- The limit of sign-in attempts is counted by each copy of the API, so it grows with the number of copies.
+- The limit of requests per buyer is counted by each copy of the API, so it grows with the number of copies. The limit of sign-in attempts is shared.
+- The cluster has one computer and one copy of each database. It shows recovery, not high availability: while PostgreSQL restarts, nobody buys.
 - A published event cannot be edited, so nobody buys under one price and reads another. Before the opening it can be removed and published again.
 - The passwords and the pass key in `compose.yaml` are only for local use, and the ports only answer on this computer.
 

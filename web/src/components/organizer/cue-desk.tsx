@@ -7,6 +7,7 @@ import { localTime } from '@/lib/event-draft';
 import { formatMoment, formatMoney } from '@/lib/format';
 import { organizer, signInAgain } from '@/lib/organizer';
 import type { OwnEvent } from '@/lib/types';
+import { useReady } from '@/lib/use-ready';
 import { type Message, Notice } from '../notice';
 import { CUE_NAMES, type Cue, CueLight } from './cue-light';
 
@@ -22,6 +23,7 @@ interface Props {
 }
 
 export function CueDesk({ own, cue: reported, salesOpenAt, revenue, sold, isStale }: Props) {
+  const isReady = useReady();
   const [wanted, setWanted] = useState<Cue | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
@@ -65,7 +67,7 @@ export function CueDesk({ own, cue: reported, salesOpenAt, revenue, sold, isStal
           </p>
         </div>
       </div>
-      <div className="mt-5 flex flex-wrap gap-3 empty:hidden">
+      <div className="mt-5 flex flex-wrap gap-3 empty:hidden" inert={!isReady}>
         {cue === 'go' && (
           <button
             type="button"

@@ -4,6 +4,8 @@ using System.Text.Json;
 using Dapper;
 using SeatRush.Sales.Organizers;
 
+using SeatRush.Api.Organizers;
+
 namespace SeatRush.Tests;
 
 public sealed class OrganizerAccessTests(ApiFixture fixture)
@@ -114,14 +116,44 @@ public sealed class OrganizerAccessTests(ApiFixture fixture)
     {
         var username = TestOrganizer.NewName();
         if (exists) await TestOrganizer.SavePasswordAsync(fixture, username, TestOrganizer.Password);
+        await using var anotherCopy = fixture.CreateApi();
 
-        var answers = await Task.WhenAll(Enumerable.Range(0, 15).Select(attempt =>
-            TestOrganizer.SignInAsync(fixture.Visitor(), username, $"wrong-password-{attempt}")));
+        var answers = await Task.WhenAll(Enumerable.Range(0, 20).Select(attempt =>
+            TestOrganizer.SignInAsync(
+                fixture.Visitor(attempt % 2 == 0 ? null : anotherCopy), username, $"wrong-password-{attempt}")));
 
         Assert.InRange(answers.Count(answer => answer.StatusCode is HttpStatusCode.Unauthorized), 5, 6);
         var refused = answers.First(answer => answer.StatusCode is HttpStatusCode.TooManyRequests);
         await ProblemAssert.RefusedAsync(refused, HttpStatusCode.TooManyRequests, "too_many_attempts");
         Assert.NotNull(refused.Headers.RetryAfter);
+    }
+
+    [Fact]
+    public async Task Attempts_return_one_by_one_and_old_ones_are_forgotten()
+    {
+        var (slowed, old) = (TestOrganizer.NewName(), TestOrganizer.NewName());
+        await TestOrganizer.SignInAsync(fixture.Visitor(), old, "wrong-password");
+        for (var attempt = 0; attempt < 6; attempt++)
+            await TestOrganizer.SignInAsync(fixture.Visitor(), slowed, "wrong-password");
+        await PassAsync(slowed, OrganizerAccounts.AttemptInterval);
+        await PassAsync(old, OrganizerAccounts.AttemptInterval);
+
+        var next = await TestOrganizer.SignInAsync(fixture.Visitor(), slowed, "wrong-password");
+        var oneMore = await TestOrganizer.SignInAsync(fixture.Visitor(), slowed, "wrong-password");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, next.StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, oneMore.StatusCode);
+        await using var connection = await fixture.Owner.OpenConnectionAsync();
+        Assert.Equal(0, await connection.ExecuteScalarAsync<int>(
+            "SELECT count(*) FROM sign_in_attempts WHERE username = @old", new { old }));
+
+        async Task PassAsync(string username, TimeSpan time)
+        {
+            await using var connection = await fixture.Owner.OpenConnectionAsync();
+            await connection.ExecuteAsync(
+                "UPDATE sign_in_attempts SET forgotten_at = forgotten_at - @time WHERE username = @username",
+                new { username, time });
+        }
     }
 
     [Fact]
