@@ -391,17 +391,17 @@ public sealed class PaymentTests(ApiFixture fixture)
         var sale = await TestSale.CreateAsync(fixture, seats: 60, startsIn: "1 day");
         var buyers = await fixture.BuyersAsync(60);
         await Task.WhenAll(buyers.Select((buyer, index) => sale.StartPaymentAsync(buyer, [index])));
-        var confirmed = new List<Guid>();
+        var confirmed = new List<(Guid, PaymentAction)>();
 
         for (var round = 0; round < 3; round++)
         {
             var left = 10;
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            using var limit = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                 fixture.Payments.SendPendingAsync((request, cancellation) =>
                 {
                     if (left-- <= 0) return Task.Delay(Timeout.Infinite, cancellation);
-                    confirmed.Add(request.PaymentId);
+                    confirmed.Add((request.PaymentId, request.Action));
                     return Task.CompletedTask;
                 }, limit.Token));
         }

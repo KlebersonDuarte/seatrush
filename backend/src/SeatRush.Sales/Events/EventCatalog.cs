@@ -30,7 +30,8 @@ public sealed record MapSeat(Guid Id, string Area, string Row, int Number, SeatS
 public sealed record SeatChange(Guid Id, SeatStatus Status);
 
 public sealed record RoomState(
-    IReadOnlyDictionary<Guid, SeatStatus> Taken, int TicketsLeft, int HalfPriceTicketsLeft, bool EntryPaused);
+    IReadOnlyDictionary<Guid, SeatStatus> Taken, int TicketsLeft, int HalfPriceTicketsLeft, bool EntryPaused,
+    DateTime SalesOpenAt);
 
 public sealed class EventCatalog(NpgsqlDataSource database)
 {
@@ -122,15 +123,16 @@ public sealed class EventCatalog(NpgsqlDataSource database)
         await using var connection = await database.OpenConnectionAsync(cancellation);
         await using var results = await connection.QueryMultipleAsync(new CommandDefinition("""
             SELECT c.public_total - c.half_taken - c.general_taken,
-                   least(c.half_reserved - c.half_taken, c.public_total - c.half_taken - c.general_taken), e.entry_paused
+                   least(c.half_reserved - c.half_taken, c.public_total - c.half_taken - c.general_taken),
+                   e.entry_paused, e.sales_open_at
             FROM event_counters c JOIN events e ON e.id = c.event_id
             WHERE c.event_id = @eventId;
             SELECT seat_id AS Id, CASE status WHEN 'sold' THEN 'Sold' ELSE 'Held' END AS Status
             FROM seat_allocations
             WHERE event_id = @eventId AND (status = 'sold' OR expires_at > statement_timestamp())
             """, new { eventId }, cancellationToken: cancellation));
-        if (await results.ReadSingleOrDefaultAsync<(int Tickets, int HalfPrice, bool Paused)?>() is not { } sale) return null;
+        if (await results.ReadSingleOrDefaultAsync<(int Tickets, int HalfPrice, bool Paused, DateTime OpensAt)?>() is not { } sale) return null;
         var taken = await results.ReadAsync<SeatChange>();
-        return new(taken.ToDictionary(seat => seat.Id, seat => seat.Status), sale.Tickets, sale.HalfPrice, sale.Paused);
+        return new(taken.ToDictionary(seat => seat.Id, seat => seat.Status), sale.Tickets, sale.HalfPrice, sale.Paused, sale.OpensAt);
     }
 }

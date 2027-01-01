@@ -203,6 +203,30 @@ public sealed class OrganizerEventTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task A_new_opening_reaches_the_line_and_the_map()
+    {
+        var organizer = await TestOrganizer.CreateAsync(fixture);
+        var sale = await TestSale.CreateAsync(fixture, seats: 2, opensIn: "30 minutes", limit: 1);
+        await organizer.OwnAsync(sale);
+        var cookie = await TestLine.CookieAsync(fixture);
+        var buyer = fixture.Visitor();
+        buyer.DefaultRequestHeaders.Add("Cookie", cookie);
+        await sale.JoinAsync(buyer);
+        await using var page = TestLine.WatchAsync(fixture.Api, sale.EventId, cookie).GetAsyncEnumerator();
+        await using var room = await WatchedRoom.OpenAsync(fixture.Api, sale.EventId);
+        var before = (await room.NextAsync()).SalesOpenAt;
+        Assert.True(await page.MoveNextAsync());
+        Assert.InRange(page.Current.SecondsLeft, 1_700, 1_800);
+
+        (await organizer.OpenAsync(sale.EventId, TestOrganizer.Local(5))).EnsureSuccessStatusCode();
+
+        Assert.True((await room.NextAsync()).SalesOpenAt > before.AddDays(3));
+        Assert.True(await page.MoveNextAsync());
+        Assert.Equal(LinePhase.Early, page.Current.Phase);
+        Assert.InRange(page.Current.SecondsLeft, 3 * 86_400, 6 * 86_400);
+    }
+
+    [Fact]
     public async Task A_removed_event_disappears_for_everyone()
     {
         var organizer = await TestOrganizer.CreateAsync(fixture);

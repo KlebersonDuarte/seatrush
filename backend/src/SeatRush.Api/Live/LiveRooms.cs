@@ -4,7 +4,7 @@ using SeatRush.Sales.Events;
 namespace SeatRush.Api.Live;
 
 public sealed record RoomUpdate(
-    bool Complete, bool Paused, bool EntryPaused, int TicketsLeft, int HalfPriceTicketsLeft,
+    bool Complete, bool Paused, bool EntryPaused, DateTime SalesOpenAt, int TicketsLeft, int HalfPriceTicketsLeft,
     IReadOnlyCollection<SeatChange> Seats);
 
 public sealed class LiveRooms(EventCatalog catalog, ILogger<LiveRooms> logger)
@@ -110,7 +110,8 @@ public sealed class LiveRooms(EventCatalog catalog, ILogger<LiveRooms> logger)
             var isSame = state is not null && !latest.IsPaused && changes.Count == 0
                 && state.TicketsLeft == latest.State?.TicketsLeft
                 && state.HalfPriceTicketsLeft == latest.State.HalfPriceTicketsLeft
-                && state.EntryPaused == latest.State.EntryPaused;
+                && state.EntryPaused == latest.State.EntryPaused
+                && state.SalesOpenAt == latest.State.SalesOpenAt;
             if (!isSame) Publish(new(state, false, changes));
         }
 
@@ -158,6 +159,6 @@ public sealed class LiveRooms(EventCatalog catalog, ILogger<LiveRooms> logger)
         public RoomUpdate ToChanges() => Create(false, changes);
 
         private RoomUpdate Create(bool isComplete, IReadOnlyCollection<SeatChange> seats) =>
-            new(isComplete, isPaused, state!.EntryPaused, state.TicketsLeft, state.HalfPriceTicketsLeft, seats);
+            new(isComplete, isPaused, state!.EntryPaused, state.SalesOpenAt, state.TicketsLeft, state.HalfPriceTicketsLeft, seats);
     }
 }

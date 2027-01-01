@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Npgsql;
 using SeatRush.Sales.Events;
@@ -13,9 +14,11 @@ public sealed record LineUpdate(
         place.Phase, place.Position, place.People, (int)Math.Ceiling(place.Left.TotalSeconds), !doors.HasTickets,
         EntryPaused: doors.EntryPaused);
 
-    public bool IsNewFor(LineUpdate? seen) => this with { SecondsLeft = 0 } != seen?.WithoutTime();
-
-    private LineUpdate WithoutTime() => this with { SecondsLeft = 0 };
+    // The page counts the time by itself, so the time only matters when it jumped, like in a new opening.
+    public bool IsNewFor(LineUpdate? seen, TimeSpan passed) =>
+        seen is null
+        || this with { SecondsLeft = 0 } != seen with { SecondsLeft = 0 }
+        || SecondsLeft > 0 && Math.Abs(seen.SecondsLeft - passed.TotalSeconds - SecondsLeft) > 2;
 }
 
 public sealed class LineReader(EventDoors doors, WaitingLine line, ILogger<LineReader> logger)
@@ -27,12 +30,17 @@ public sealed class LineReader(EventDoors doors, WaitingLine line, ILogger<LineR
         Guid eventId, Buyer buyer, [EnumeratorCancellation] CancellationToken cancellation)
     {
         LineUpdate? seen = null;
+        var shown = Stopwatch.StartNew();
         using var timer = new PeriodicTimer(Interval);
         do
         {
             var update = await ReadAsync(eventId, buyer, seen, cancellation);
             if (update is null) yield break;
-            if (update.IsNewFor(seen)) yield return seen = update;
+            if (update.IsNewFor(seen, shown.Elapsed))
+            {
+                shown.Restart();
+                yield return seen = update;
+            }
             if (update.Phase is LinePhase.Ended) yield break;
         }
         while (await timer.WaitForNextTickAsync(cancellation));
