@@ -23,7 +23,7 @@ updates:
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: docker
-    directories: [/, /web]
+    directories: [/, /web, /deploy/toolbox]
     schedule:
       interval: weekly
     ignore:

@@ -38,9 +38,9 @@ spec:
               valueFrom: { secretKeyRef: { name: passwords, key: redis } }
             - name: Line__PassKey
               valueFrom: { secretKeyRef: { name: passwords, key: pass } }
-            # Six copies with 20 connections stay below the 200 of the server.
+            # In a change of version, 7 new copies and 6 that are leaving stay below the 300 connections of the server.
             - name: ConnectionStrings__SeatRush
-              value: Host=postgres;Database=seatrush;Username=seatrush_app;Password=$(PASSWORD);Maximum Pool Size=20;Timeout=5;Command Timeout=10
+              value: Host=postgres;Database=seatrush;Username=seatrush_app;Password=$(PASSWORD);Maximum Pool Size=16;Timeout=5;Command Timeout=10
             - name: ConnectionStrings__Redis
               value: redis:6379,password=$(REDIS_PASSWORD)
             - { name: DOTNET_gcServer, value: "0" }

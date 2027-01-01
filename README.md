@@ -2,7 +2,7 @@
 
 Numbered seat ticket sales that survive the opening rush. The main promise: **a seat is never sold twice, whatever fails.**
 
-> In development. Parts 1 to 5 of 7 are ready: seats, reservations, simulated payment, tickets, cancellation, the buyer site with a live map, the virtual line and the organizer panel. Automatic scaling comes next. Shows, people and prices are fictitious.
+> In development. Parts 1 to 6 of 7 are ready: seats, reservations, simulated payment, tickets, cancellation, the buyer site with a live map, the virtual line, the organizer panel and automatic scaling in Kubernetes. The final review comes next. Shows, people and prices are fictitious.
 
 ## Run
 
@@ -33,6 +33,26 @@ There is no public registration. This command creates another account, or replac
 ```sh
 docker compose run --rm --env Organizer__Password=choose-your-own-here migrate organizer ana
 ```
+
+## Run the rush in Kubernetes
+
+The same system also runs in a local Kubernetes cluster, where 3,000 synthetic people dispute 1,000 seats. It needs Docker with 3 GB of free memory, and nothing else is installed. The first time takes a few minutes.
+
+```sh
+docker compose --file deploy/compose.yaml run --rm cluster up
+docker compose --file deploy/compose.yaml run --rm cluster rush
+```
+
+The site answers at `http://localhost:4120`. Each simulation follows the path of the site: waits in line through a live channel, watches the map, chooses seats, pays and receives the tickets. At the end it compares the database with the tickets that the buyers received.
+
+| Command | What it does |
+|---|---|
+| `up` | Creates the cluster, or updates it after a change in the code |
+| `rush [people]` | Opens a sale and waits for the extra copies to come and go |
+| `update [people]` | The same, replacing every copy in the middle of the sale |
+| `failures [people]` | The same, killing each service in the middle of the sale |
+| `status` | Copies, memory and processor in use |
+| `stop` and `down` | Turn off and keep the data, or remove everything |
 
 ## API
 
@@ -173,7 +193,8 @@ They publish a show, follow its sale and pause it, wait in line and go in when c
 - If Redis loses its data, everyone enters the line again. Reservations and payments are not affected.
 - The sale ends when the event starts. A reservation made before that cannot start a payment afterwards.
 - A payment that never gets an answer stays as `requested` after its order expires. A real provider would need a daily check of these cases.
-- The limit of sign-in attempts is counted by each copy of the API, so it grows with the number of copies.
+- The limit of requests per buyer is counted by each copy of the API, so it grows with the number of copies. The limit of sign-in attempts is shared.
+- The cluster has one computer and one copy of each database. It shows recovery, not high availability: while PostgreSQL restarts, nobody buys.
 - A published event cannot be edited, so nobody buys under one price and reads another. Before the opening it can be removed and published again.
 - The passwords and the pass key in `compose.yaml` are only for local use, and the ports only answer on this computer.
 

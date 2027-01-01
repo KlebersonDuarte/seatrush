@@ -24,6 +24,7 @@ Usage: docker compose run --rm cluster <command>
   down                remove it with its data
   status              copies, memory and processor in use
   rush [people]       simulate the opening of a sale (3000 people)
+  update [people]     the same, replacing every copy in the middle of the sale
   failures [people]   the same, killing each service in the middle of the sale
   kubectl <args>      run kubectl in this cluster only
 USAGE
@@ -183,7 +184,7 @@ case "$command" in
     say "The cluster was removed."
     ;;
   status) status ;;
-  rush | failures) simulate "$command" "$@" ;;
+  rush | update | failures) simulate "$command" "$@" ;;
   kubectl)
     require_running
     k "$@"

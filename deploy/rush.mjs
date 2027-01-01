@@ -56,9 +56,9 @@ class Visitor {
         answers.total++;
         answers.times.push(performance.now() - started);
         for (const cookie of response.headers.getSetCookie()) this.keep(cookie);
-        if (response.status < 500 && response.status !== 429)
-          return { status: response.status, body: text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : null };
-        noteFailure(`HTTP ${response.status}`);
+        const content = text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : null;
+        if (response.status < 500 && response.status !== 429) return { status: response.status, body: content };
+        noteFailure(`HTTP ${response.status} ${content?.code ?? 'from the entrance'}`);
       } catch (error) {
         answers.total++;
         noteFailure(error.cause?.code ?? error.name);
@@ -303,6 +303,17 @@ async function causeFailures() {
   return last;
 }
 
+async function replaceCopies() {
+  await sleep(opensAt + 5_000 - Date.now());
+  await kubectl('rollout', 'restart', 'deployment/api', 'deployment/web', 'deployment/worker');
+  await kubectl('rollout', 'restart', 'deployment/traefik', '--namespace', 'traefik');
+  console.log(`   ${timeOf(Date.now())}: replacing every copy`);
+  await kubectl('rollout', 'status', 'deployment/api', '--timeout=180s');
+  await kubectl('rollout', 'status', 'deployment/traefik', '--timeout=180s', '--namespace', 'traefik');
+  console.log(`   ${timeOf(Date.now())}: every copy is new`);
+  return Date.now();
+}
+
 async function watchCopies(signal) {
   while (!signal.aborted) {
     const [ready, cpu] = await Promise.all([
@@ -357,9 +368,10 @@ await publish();
 const watching = new AbortController();
 const watcher = watchCopies(watching.signal);
 const reporter = setInterval(report, 10_000);
-const breaking = mode === 'failures' ? causeFailures() : Promise.resolve(opensAt);
+const disturbances = { failures: causeFailures, update: replaceCopies };
+const disturbing = disturbances[mode]?.() ?? Promise.resolve(opensAt);
 const visits = await Promise.allSettled(Array.from({ length: people }, () => new Visitor().visit()));
-const lastFailure = await breaking;
+const lastFailure = await disturbing;
 clearInterval(reporter);
 report();
 
@@ -372,7 +384,7 @@ const unfinished = visits.filter(({ status }) => status === 'rejected');
 checks.push({ name: 'people who could not finish', found: unfinished.length, expected: 0, ok: unfinished.length === 0 });
 const failed = [...answers.failures.values()].reduce((sum, value) => sum + value, 0);
 const peak = Math.max(...copies.map(({ ready }) => ready));
-if (mode === 'rush') checks.push({ name: 'failed requests', found: failed, expected: 0, ok: failed === 0 });
+if (mode !== 'failures') checks.push({ name: 'failed requests', found: failed, expected: 0, ok: failed === 0 });
 for (const { name, found, expected, ok } of checks)
   console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}: ${found}${ok ? '' : ` (expected ${expected})`}`);
 for (const reason of new Set(unfinished.map(({ reason }) => reason.message))) console.log(`       ${reason}`);
