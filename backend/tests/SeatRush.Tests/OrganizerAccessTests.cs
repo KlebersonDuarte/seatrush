@@ -192,6 +192,29 @@ public sealed class OrganizerAccessTests(ApiFixture fixture)
         Assert.False(await store.StartSessionAsync(old!, new byte[32], TimeSpan.FromHours(1), default));
     }
 
+    [Fact]
+    public async Task Ended_sessions_and_forgotten_attempts_are_erased_without_a_new_sign_in()
+    {
+        var (ended, current) = (await TestOrganizer.CreateAsync(fixture), await TestOrganizer.CreateAsync(fixture));
+        await using var database = await fixture.Owner.OpenConnectionAsync();
+        await database.ExecuteAsync("""
+            UPDATE organizer_sessions SET expires_at = now() - interval '1 second'
+            WHERE organizer_id = (SELECT id FROM organizers WHERE username = @Username);
+            UPDATE sign_in_attempts SET forgotten_at = now() - interval '1 second' WHERE username = @Username
+            """, new { ended.Username });
+
+        await ((ITestSystem)fixture).Service<OrganizerStore>().ForgetEndedAsync(default);
+
+        Assert.Equal((0, 0), await CountAsync(ended.Username));
+        Assert.Equal((1, 1), await CountAsync(current.Username));
+
+        Task<(int, int)> CountAsync(string username) => database.QuerySingleAsync<(int, int)>("""
+            SELECT (SELECT count(*) FROM organizer_sessions s JOIN organizers o ON o.id = s.organizer_id
+                    WHERE o.username = @username)::int,
+                   (SELECT count(*) FROM sign_in_attempts WHERE username = @username)::int
+            """, new { username });
+    }
+
     [Theory]
     [InlineData("maria", "short")]
     [InlineData("Maria", "long-enough-password")]
@@ -202,18 +225,46 @@ public sealed class OrganizerAccessTests(ApiFixture fixture)
             () => TestOrganizer.SavePasswordAsync(fixture, username, password));
 
     [Theory]
-    [InlineData("cross-site")]
-    [InlineData("same-site")]
-    public async Task A_command_sent_by_another_page_has_no_session(string site)
+    [InlineData("Sec-Fetch-Site", "cross-site")]
+    [InlineData("Sec-Fetch-Site", "same-site")]
+    [InlineData("Origin", "https://localhost:9999")]
+    [InlineData("Origin", "null")]
+    public async Task A_command_sent_by_another_page_has_no_session(string header, string value)
     {
         var organizer = await TestOrganizer.CreateAsync(fixture);
         var eventId = await organizer.PublishAsync();
         var request = new HttpRequestMessage(HttpMethod.Delete, $"{Path}/events/{eventId}");
-        request.Headers.Add("Sec-Fetch-Site", site);
+        request.Headers.Add(header, value);
 
         await ProblemAssert.RefusedAsync(
             await organizer.Client.SendAsync(request), HttpStatusCode.Unauthorized, "sign_in_required");
         Assert.Equal("Test event", (await organizer.ReadAsync(eventId)).GetProperty("name").GetString());
+    }
+
+    [Theory]
+    [InlineData("https://localhost:9999", null, false)]
+    [InlineData("https://another.example", null, false)]
+    [InlineData("null", null, false)]
+    [InlineData("https://tickets.example", "tickets.example", true)]
+    [InlineData("https://localhost", null, true)]
+    [InlineData(null, null, true)]
+    public async Task The_live_panel_opens_only_for_the_page_of_the_box_office(string? origin, string? host, bool opens)
+    {
+        var organizer = await TestOrganizer.CreateAsync(fixture);
+        var eventId = await organizer.PublishAsync();
+
+        var opened = false;
+        try
+        {
+            await foreach (var _ in organizer.WatchAsync(eventId, origin: origin, forwardedHost: host))
+            {
+                opened = true;
+                break;
+            }
+        }
+        catch (InvalidOperationException) when (!opens) { }
+
+        Assert.Equal(opens, opened);
     }
 
     [Fact]

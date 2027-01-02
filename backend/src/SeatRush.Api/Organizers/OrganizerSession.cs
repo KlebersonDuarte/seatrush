@@ -23,7 +23,18 @@ public static class OrganizerSession
 
     // Browsers say where a request comes from. Another port of the same computer also counts as elsewhere.
     public static bool ComesFromElsewhere(HttpContext context) =>
-        context.Request.Headers["Sec-Fetch-Site"].ToString() is "cross-site" or "same-site";
+        context.Request.Headers["Sec-Fetch-Site"].ToString() is "cross-site" or "same-site"
+        || !IsFromThisAddress(context.Request);
+
+    // Live channels may only carry Origin. Programs that are not browsers send none and have no cookie to lend.
+    private static bool IsFromThisAddress(HttpRequest request)
+    {
+        var origin = request.Headers.Origin.ToString();
+        if (origin.Length == 0) return true;
+        var host = request.Headers["X-Forwarded-Host"].ToString() is { Length: > 0 } forwarded ? forwarded : request.Host.Value;
+        return Uri.TryCreate(origin, UriKind.Absolute, out var page)
+            && string.Equals(page.Authority, host, StringComparison.OrdinalIgnoreCase);
+    }
 
     private static CookieOptions Cookie(TimeSpan? time) => new()
     {

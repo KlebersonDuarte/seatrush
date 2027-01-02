@@ -65,6 +65,12 @@ sign_in() {
     -d "{\"username\":\"demo\",\"password\":\"$1\"}" "$api/api/v1/organizer/session"
 }
 
+open_panel_from() {
+  curl -s -o /dev/null -w '%{http_code}' --http1.1 --max-time 3 -b "$work/organizer" -H "Origin: $2" \
+    -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+    -H 'Sec-WebSocket-Key: c2VhdHJ1c2gtc21va2UtMQ==' "$1/live/sales" || true
+}
+
 pause_entry() {
   status -b "$work/organizer" -X PUT -H 'Content-Type: application/json' -d "{\"paused\":$1}" \
     "$api/api/v1/organizer/events/0e000000-0000-4000-8000-000000000001/entry"
@@ -74,6 +80,8 @@ wait_until_ready
 expect "organizer refused with a wrong password" 401 "$(sign_in 'not the password')"
 expect "organizer signed in" 204 "$(sign_in "${ORGANIZER_PASSWORD:-open-the-stage-door}")"
 expect "organizer events closed to strangers" 401 "$(status "$api/api/v1/organizer/events")"
+expect "live panel open to its own site" 101 "$(open_panel_from "$site" "$site")"
+expect "live panel closed to another page" 401 "$(open_panel_from "$site" http://localhost:4199)"
 status "$event/seats" > /dev/null
 seat=$(grep -o '"id":"[^"]*","area":"[^"]*","row":"[^"]*","number":[0-9]*,"status":"available"' "$work/body" \
   | head -n 1 | cut -d'"' -f4)
