@@ -6,41 +6,46 @@ import { ON_SALE, ONE_AT_A_TIME, OtherBuyer, reserveButton } from './sale';
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
 const goIn = (page: Page) => page.getByRole('button', { name: 'Go in' });
 
-test('waits, keeps the place after a reload, is called and goes in', async ({ page, request }) => {
+test('waits, keeps the place after a reload, is called and goes in', async ({ page, request, baseURL }) => {
   const inside = await OtherBuyer.enter(request);
   await inside.goThroughLine(ONE_AT_A_TIME);
-
-  await page.goto(`/events/${ONE_AT_A_TIME}`);
-  await expect(heading(page)).toHaveText('You are next');
-  await expect(goIn(page)).toHaveCount(0);
-
   const late = await page.context().browser()?.newContext();
-  const lateBuyer = await late?.newPage();
-  await lateBuyer?.goto(new URL(`/events/${ONE_AT_A_TIME}`, page.url()).href);
-  if (lateBuyer) await expect(heading(lateBuyer)).toHaveText('1person ahead of you');
+  try {
+    await page.goto(`/events/${ONE_AT_A_TIME}`);
+    await expect(heading(page)).toHaveText('You are next');
+    await expect(goIn(page)).toHaveCount(0);
 
-  await page.reload();
-  await expect(heading(page)).toHaveText('You are next');
+    const lateBuyer = await late?.newPage();
+    await lateBuyer?.goto(new URL(`/events/${ONE_AT_A_TIME}`, page.url()).href);
+    if (lateBuyer) await expect(heading(lateBuyer)).toHaveText('1person ahead of you');
 
-  await inside.leaveLine(ONE_AT_A_TIME);
-  await expect(heading(page)).toHaveText('It is your turn');
-  await expect(page).toHaveTitle('Your turn | SeatRush');
-  if (lateBuyer) await expect(heading(lateBuyer)).toHaveText('You are next');
+    await page.reload();
+    await expect(heading(page)).toHaveText('You are next');
 
-  await goIn(page).click();
-  await expect(page.getByText('You are inside. Time to choose:')).toBeVisible();
-  await page.locator('[data-state="free"]').first().click();
-  await expect(reserveButton(page)).toBeEnabled();
+    await inside.leaveLine(ONE_AT_A_TIME);
+    await expect(heading(page)).toHaveText('It is your turn');
+    await expect(page).toHaveTitle('Your turn | SeatRush');
+    if (lateBuyer) await expect(heading(lateBuyer)).toHaveText('You are next');
 
-  await page.request.delete(`/api/v1/events/${ONE_AT_A_TIME}/line`);
-  if (lateBuyer) await expect(heading(lateBuyer)).toHaveText('It is your turn');
-  await reserveButton(page).click();
-  await expect(heading(page)).toHaveText('You are next');
-  await page.getByRole('button', { name: 'Leave the line' }).click();
-  await expect(page).toHaveURL(/\/$/);
-  await lateBuyer?.getByRole('button', { name: 'Leave the line' }).click();
-  await expect(lateBuyer ?? page).toHaveURL(/\/$/);
-  await late?.close();
+    await goIn(page).click();
+    await expect(page.getByText('You are inside. Time to choose:')).toBeVisible();
+    await page.locator('[data-state="free"]').first().click();
+    await expect(reserveButton(page)).toBeEnabled();
+
+    await page.request.delete(`/api/v1/events/${ONE_AT_A_TIME}/line`);
+    if (lateBuyer) await expect(heading(lateBuyer)).toHaveText('It is your turn');
+    await reserveButton(page).click();
+    await expect(heading(page)).toHaveText('You are next');
+    await page.getByRole('button', { name: 'Leave the line' }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await lateBuyer?.getByRole('button', { name: 'Leave the line' }).click();
+    await expect(lateBuyer ?? page).toHaveURL(/\/$/);
+  } finally {
+    for (const person of [page.request, late?.request])
+      await person?.delete(new URL(`/api/v1/events/${ONE_AT_A_TIME}/line`, baseURL).href);
+    await inside.leaveLine(ONE_AT_A_TIME);
+    await late?.close();
+  }
 });
 
 test('goes straight to the seats when nobody is waiting', async ({ page }) => {

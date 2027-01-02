@@ -16,6 +16,7 @@ export function Entrance({ event, seats }: { event: EventDetails; seats: MapSeat
         event={event}
         place={line.place}
         isOffline={line.isOffline}
+        isPaused={line.isPaused}
         problem={problem}
         isBusy={isBusy}
         onEnter={accept}
@@ -32,6 +33,16 @@ export function Entrance({ event, seats }: { event: EventDetails; seats: MapSeat
           Someone else is choosing now. Nothing was charged, and the seats you had chosen but not reserved are
           free for everyone.
         </p>
+        <button type="button" className="button button-main" onClick={returnToLine}>
+          Enter the line again
+        </button>
+      </MessagePage>
+    );
+
+  if (line.stage === 'left')
+    return (
+      <MessagePage title="You left the line">
+        <p>You gave up your place in another tab of this browser.</p>
         <button type="button" className="button button-main" onClick={returnToLine}>
           Enter the line again
         </button>

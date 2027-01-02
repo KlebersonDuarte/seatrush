@@ -43,23 +43,37 @@ export function SiteHeader() {
 
 function SignOut() {
   const [isLeaving, setIsLeaving] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
   const leave = async () => {
     setIsLeaving(true);
+    setHasFailed(false);
     try {
       await organizer.signOut();
     } catch (error) {
-      if (!hasCode(error, 'sign_in_required')) return setIsLeaving(false);
+      if (!hasCode(error, 'sign_in_required')) {
+        setHasFailed(true);
+        return setIsLeaving(false);
+      }
     }
     window.location.assign('/organizer/sign-in');
   };
   return (
-    <button
-      type="button"
-      className="cursor-pointer py-2 font-bold hover:text-tungsten"
-      disabled={isLeaving}
-      onClick={leave}
-    >
-      {isLeaving ? 'Signing out' : 'Sign out'}
-    </button>
+    <>
+      <button
+        type="button"
+        className="cursor-pointer py-2 font-bold hover:text-tungsten"
+        disabled={isLeaving}
+        onClick={leave}
+      >
+        {isLeaving ? 'Signing out' : 'Sign out'}
+      </button>
+      <span role="alert" className="absolute top-full right-4 sm:right-8">
+        {hasFailed && (
+          <span className="block animate-rise border-tally border-l-4 bg-pit px-4 py-3 font-normal">
+            The box office did not answer. You may still be signed in, so try again.
+          </span>
+        )}
+      </span>
+    </>
   );
 }
