@@ -159,6 +159,10 @@ public sealed class OwnEventStore(NpgsqlDataSource database)
         await using var connection = await database.OpenConnectionAsync(cancellation);
         await using var transaction = await connection.BeginTransactionAsync(cancellation);
         if (await FindOpeningObstacleAsync(connection, organizerId, eventId, cancellation) is { } obstacle) return obstacle;
+        if (await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
+                "SELECT EXISTS (SELECT FROM orders WHERE event_id = @eventId)", new { eventId },
+                cancellationToken: cancellation)))
+            return ChangeResult.HasOrders;
         await connection.ExecuteAsync(new CommandDefinition("""
             DELETE FROM price_areas WHERE event_id = @eventId;
             DELETE FROM event_counters WHERE event_id = @eventId;

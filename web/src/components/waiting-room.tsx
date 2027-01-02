@@ -2,7 +2,7 @@
 
 import { type ReactNode, useEffect, useEffectEvent, useState } from 'react';
 import { formatClock, formatCount, formatMoment } from '@/lib/format';
-import { ring } from '@/lib/ring';
+import { ring, useSoundPermission } from '@/lib/ring';
 import type { EventDetails, LinePlace } from '@/lib/types';
 import { useCountdown } from '@/lib/use-time';
 import { Notice } from './notice';
@@ -14,6 +14,7 @@ export function WaitingRoom({
   event,
   place,
   isOffline,
+  isPaused,
   problem,
   isBusy,
   onEnter,
@@ -22,6 +23,7 @@ export function WaitingRoom({
   event: EventDetails;
   place: LinePlace;
   isOffline: boolean;
+  isPaused: boolean;
   problem: string | null;
   isBusy: boolean;
   onEnter: () => void;
@@ -33,6 +35,7 @@ export function WaitingRoom({
   const ahead = isEarly ? Math.min(people - 1, MOST_EARLY) : Math.max(0, position - 1);
   const behind = isCalled ? people : isEarly ? people - 1 - ahead : people - position;
   const [mustRing, setMustRing] = useState(true);
+  const canRing = useSoundPermission();
   useCall(isCalled, isCalled ? 'Your turn' : isEarly ? 'Waiting room' : `${position} in line`, mustRing);
 
   return (
@@ -76,12 +79,12 @@ export function WaitingRoom({
           </div>
         </div>
         <div className="flex min-w-0 flex-col items-start gap-4 lg:pt-10">
-          <Notice message={explain(place, isOffline, problem)} />
+          <Notice message={explain(place, isOffline, isPaused, problem)} />
           {isCalled ? (
             <button
               type="button"
               className="button button-main min-h-16 w-full animate-rise px-8 text-xl sm:w-auto lg:w-full"
-              disabled={isBusy || isOffline || place.paused}
+              disabled={isBusy || isOffline || isPaused}
               onClick={onEnter}
             >
               {isBusy ? 'Going in' : 'Go in'}
@@ -102,6 +105,9 @@ export function WaitingRoom({
                 />
                 Ring when it is my turn
               </label>
+              {mustRing && !canRing && (
+                <p className="text-mist">Tap this page once, so the browser lets it ring.</p>
+              )}
             </>
           )}
           <button type="button" className="button button-quiet" disabled={isBusy} onClick={onLeave}>
@@ -153,13 +159,13 @@ const Countdown = ({ place }: { place: LinePlace }) => (
   </span>
 );
 
-function explain(place: LinePlace, isOffline: boolean, problem: string | null) {
+function explain(place: LinePlace, isOffline: boolean, isPaused: boolean, problem: string | null) {
   if (isOffline)
     return {
       text: 'The connection dropped. This page is trying again, and your place is kept for 2 minutes.',
       isProblem: true,
     };
-  if (place.paused)
+  if (isPaused)
     return { text: 'The line is paused for a moment. Your place is kept, so wait here.', isProblem: true };
   if (place.entryPaused && place.phase === 'waiting')
     return { text: 'The organizer paused the entry for a moment. Your place in the line is kept.' };

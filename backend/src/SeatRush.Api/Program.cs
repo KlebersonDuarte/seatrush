@@ -19,7 +19,7 @@ if (args is ["migrate"] or ["migrate", "--demo"])
     DatabaseSetup.Migrate(owner);
     if (args.Length == 2)
     {
-        await OrganizerCommand.SaveAsync(builder.Configuration, DatabaseSetup.DemonstrationOrganizer);
+        await OrganizerCommand.CreateWhenMissingAsync(builder.Configuration, DatabaseSetup.DemonstrationOrganizer);
         await DatabaseSetup.AddDemonstrationAsync(owner);
     }
     return;
@@ -61,6 +61,16 @@ builder.Services.AddHealthChecks().AddCheck<DatabaseCheck>("database", tags: ["r
 
 var app = builder.Build();
 
+app.Use((context, next) =>
+{
+    context.Response.OnStarting(() =>
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        return Task.CompletedTask;
+    });
+    return next(context);
+});
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseRateLimiter();

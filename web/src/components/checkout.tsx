@@ -2,13 +2,13 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type SubmitEvent, useCallback, useEffect, useState } from 'react';
+import { type SubmitEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { api, hasCode, messageOf } from '@/lib/api';
 import { formatMoment, formatMoney } from '@/lib/format';
 import { seatName } from '@/lib/room';
-import { paymentKey } from '@/lib/tab-storage';
-import type { EventDetails, PaymentScenario, PriceType, Reservation } from '@/lib/types';
-import { useCountdown, useReturn } from '@/lib/use-time';
+import { forgetPaymentKey, paymentKey } from '@/lib/tab-storage';
+import type { EventDetails, PaymentScenario, PaymentStatus, PriceType, Reservation } from '@/lib/types';
+import { useCountdown, useInsistence, useReturn } from '@/lib/use-time';
 import { Fader } from './fader';
 import { MessagePage } from './message-page';
 import { type Message, Notice } from './notice';
@@ -23,6 +23,8 @@ export const PRICE_NAMES: Record<PriceType, string> = {
   senior: 'Senior',
 };
 
+const WITHOUT_CHARGE: (PaymentStatus | null)[] = [null, 'declined', 'not_sent'];
+
 const SCENARIOS: [PaymentScenario, string, string][] = [
   ['approve', 'Approve', 'The tickets arrive in a moment.'],
   ['decline', 'Decline', 'You can try again while the light is on.'],
@@ -35,29 +37,47 @@ export function Checkout({ event }: { event: EventDetails }) {
   const router = useRouter();
   const [reservation, setReservation] = useState<Reservation | null | undefined>(undefined);
   const [message, setMessage] = useState<Message | null>(null);
+  const [failure, setFailure] = useState<Message | null>(null);
   const [isPaying, setIsPaying] = useState(false);
+  const [hasTickets, setHasTickets] = useState(false);
+  const known = useRef<string>(undefined);
+
+  // A payment whose answer was lost may be approved already, so the order is asked before saying that nothing is left.
+  const end = useCallback(async () => {
+    const order = known.current ? await api.readOrder(known.current) : null;
+    if (order && !WITHOUT_CHARGE.includes(order.paymentStatus)) return router.replace(`/orders/${order.id}`);
+    const orders = order ? [] : await api.listOrders();
+    setHasTickets(orders.some(({ eventId, status }) => eventId === event.id && status === 'paid'));
+    setReservation(null);
+  }, [event.id, router]);
 
   const read = useCallback(async () => {
     try {
       const current = await api.readReservation(event.id);
       if (current?.status === 'paying') router.replace(`/orders/${current.id}`);
-      else setReservation(current);
+      else if (current) {
+        known.current = current.id;
+        setReservation(current);
+      } else await end();
+      setFailure(null);
+      return true;
     } catch (error) {
-      setMessage({ text: messageOf(error), isProblem: true });
+      setFailure({ text: messageOf(error), isProblem: true });
+      return false;
     }
-  }, [event.id, router]);
+  }, [event.id, router, end]);
 
   useEffect(() => void read(), [read]);
   useReturn(read);
-  const left = useCountdown(reservation ?? null, read);
+  const left = useCountdown(reservation ?? null, useInsistence(read));
 
   if (reservation === undefined)
     return (
       <div className="px-4 pt-10 sm:px-8">
         <h1 className="title-big">Payment</h1>
         <div className="mt-6 max-w-xl space-y-4">
-          <Notice message={message} />
-          {message ? (
+          <Notice message={failure} />
+          {failure ? (
             <button type="button" className="button button-main" onClick={read}>
               Try again
             </button>
@@ -66,6 +86,19 @@ export function Checkout({ event }: { event: EventDetails }) {
           )}
         </div>
       </div>
+    );
+
+  if (reservation === null && hasTickets)
+    return (
+      <MessagePage title="Your tickets are ready">
+        <p>You already bought tickets for {event.name}, and nothing is waiting for payment.</p>
+        <Link href="/orders" className="button button-main">
+          See my tickets
+        </Link>
+        <Link href={`/events/${event.id}`} className="button button-quiet">
+          Choose more seats
+        </Link>
+      </MessagePage>
     );
 
   if (reservation === null)
@@ -91,12 +124,12 @@ export function Checkout({ event }: { event: EventDetails }) {
     try {
       const key = paymentKey(reservation.id);
       const order = await api.pay(event.id, key, name, data.get('scenario') as PaymentScenario);
+      forgetPaymentKey(reservation.id);
       router.push(`/orders/${order.id}`);
     } catch (error) {
       setIsPaying(false);
       if (hasCode(error, 'payment_in_progress')) return router.push(`/orders/${reservation.id}`);
-      if (hasCode(error, 'reservation_expired', 'not_found', 'buyer_session_required'))
-        return setReservation(null);
+      if (hasCode(error, 'reservation_expired', 'not_found', 'buyer_session_required')) return void read();
       setMessage({ text: messageOf(error), isProblem: true });
     }
   };
@@ -197,7 +230,7 @@ export function Checkout({ event }: { event: EventDetails }) {
               {formatMoney(reservation.totalCents)}
             </span>
           </p>
-          <Notice message={message} />
+          <Notice message={failure ?? message} />
           <div className="grid gap-3">
             <button type="submit" className="button button-ink min-h-13 text-lg" disabled={isPaying}>
               {isPaying ? 'Sending the payment' : `Pay ${formatMoney(reservation.totalCents)}`}

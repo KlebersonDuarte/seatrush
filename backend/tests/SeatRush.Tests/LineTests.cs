@@ -261,6 +261,7 @@ public sealed class LineTests(ApiFixture fixture)
 
         Assert.InRange(
             problem.GetProperty("opensAt").GetDateTime() - DateTime.UtcNow, TimeSpan.FromMinutes(59), TimeSpan.FromMinutes(61));
+        Assert.NotNull(await Redis.KeyTimeToLiveAsync(Key(sale, "pulse")));
     }
 
     [Fact]

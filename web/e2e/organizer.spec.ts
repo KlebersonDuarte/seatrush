@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, type Page } from '@playwright/test';
 import type { MapSeat } from '@/lib/types';
 import { freeDay, inTwoDays, PASSWORD, publish, test, USERNAME, waitForSale } from './organizer';
@@ -188,6 +190,52 @@ test('keeps the last numbers when the connection drops, and returns alone', asyn
   await expect(organizer.getByText('0 sold of 600')).toBeVisible();
   isDown = false;
   await expect(organizer.getByText('The connection dropped.')).toBeHidden();
+});
+
+test('the live panel refuses a page from another address of the same computer', async ({
+  organizer,
+  baseURL,
+}) => {
+  const { id } = await publish(organizer);
+  const watch = async (from: string) => {
+    await organizer.goto(from);
+    return organizer.evaluate(
+      ([address, event]) =>
+        new Promise<string>((resolve) => {
+          const end = String.fromCharCode(30);
+          const socket = new WebSocket(`${address}/live/sales`);
+          let heard = '';
+          socket.onopen = () => {
+            socket.send(`{"protocol":"json","version":1}${end}`);
+            socket.send(`{"type":4,"invocationId":"1","target":"Watch","arguments":["${event}"]}${end}`);
+          };
+          socket.onmessage = ({ data }) => {
+            heard += data;
+            if (heard.includes('"invocationId"')) resolve(heard);
+          };
+          socket.onclose = () => resolve(heard);
+        }),
+      [String(baseURL).replace('http', 'ws'), id],
+    );
+  };
+  const neighbor = createServer((_, response) => response.end('<!doctype html><p>Another page</p>'));
+  await new Promise<void>((resolve) => neighbor.listen(0, 'localhost', resolve));
+  try {
+    const { port } = neighbor.address() as AddressInfo;
+    expect(await watch('/privacy')).toContain('"report"');
+    expect(await watch(`http://localhost:${port}/`)).not.toContain('"report"');
+  } finally {
+    neighbor.closeAllConnections();
+    neighbor.close();
+  }
+});
+
+test('says when the sign-out did not reach the box office', async ({ organizer }) => {
+  await organizer.goto('/organizer');
+  await organizer.route('**/organizer/session', (route) => route.abort());
+  await organizer.getByRole('button', { name: 'Sign out' }).click();
+  await expect(organizer.getByText('You may still be signed in')).toBeVisible();
+  await expect(organizer.getByRole('button', { name: 'Sign out' })).toBeEnabled();
 });
 
 test('does not show the event of someone else or one that does not exist', async ({ organizer }) => {

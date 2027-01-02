@@ -41,6 +41,12 @@ for _, late in ipairs(redis.call('ZRANGEBYSCORE', called, '-inf', now, 'LIMIT', 
     if redis.call('ZSCORE', seen, late) then go_to_the_end(late) end
 end
 
+local function keep_for_an_hour()
+    for _, key in ipairs(KEYS) do
+        if is_new_pulse or redis.call('PTTL', key) == -1 then redis.call('PEXPIRE', key, KEPT_WITHOUT_VISITS) end
+    end
+end
+
 local function is_in(place)
     return redis.call('ZSCORE', place, person)
 end
@@ -51,6 +57,7 @@ if action == 'join' and not (is_in(waiting) or is_in(called) or is_in(inside)) t
     elseif now >= opens_at - early then
         redis.call('ZADD', waiting, hidden_number, person)
     else
+        keep_for_an_hour()
         return {'closed', 0, 0, opens_at - early - now}
     end
 end
@@ -75,9 +82,7 @@ if action == 'enter' and is_in(called) then
     redis.call('ZADD', inside, now + stay, person)
 end
 
-for _, key in ipairs(KEYS) do
-    if is_new_pulse or redis.call('PTTL', key) == -1 then redis.call('PEXPIRE', key, KEPT_WITHOUT_VISITS) end
-end
+keep_for_an_hour()
 
 local people = redis.call('ZCARD', waiting)
 local leaves_at = is_in(inside)

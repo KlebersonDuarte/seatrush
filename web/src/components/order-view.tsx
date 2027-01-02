@@ -11,7 +11,7 @@ import { isUuid } from '@/lib/ids';
 import { seatName } from '@/lib/room';
 import { forgetPaymentKey } from '@/lib/tab-storage';
 import type { OrderDetails, OrderSeat } from '@/lib/types';
-import { useCountdown, useReturn } from '@/lib/use-time';
+import { useCountdown, useInsistence, useReturn } from '@/lib/use-time';
 import { PRICE_NAMES } from './checkout';
 import { MessagePage } from './message-page';
 import { type Message, Notice } from './notice';
@@ -34,15 +34,20 @@ function timeToAsk(order: OrderDetails | null | undefined) {
 export function OrderView({ orderId }: { orderId: string }) {
   const [order, setOrder] = useState<OrderDetails | null | undefined>(undefined);
   const [message, setMessage] = useState<Message | null>(null);
+  const lastCode = useRef<string>(undefined);
 
+  // The cookie ends before the tickets do, and a page that is already open keeps its order.
   const read = useCallback(async () => {
     try {
-      const current = await api.readOrder(orderId, readCode());
+      const current = await api.readOrder(orderId, readCode() ?? lastCode.current);
+      if (current) lastCode.current = current.accessCode;
       if (current?.paymentStatus === 'declined') forgetPaymentKey(orderId);
       setOrder(current);
       setMessage((before) => (before?.isProblem ? null : before));
+      return true;
     } catch (error) {
       setMessage({ text: messageOf(error), isProblem: true });
+      return false;
     }
   }, [orderId]);
 
@@ -102,7 +107,7 @@ function Order({
   order: OrderDetails;
   onChange: (order: OrderDetails) => void;
   onMessage: (message: Message | null) => void;
-  onRead: () => void;
+  onRead: () => Promise<boolean>;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const isPaid = order.status === 'paid';
@@ -120,12 +125,14 @@ function Order({
 
   return (
     <div className="mt-4 space-y-8">
+      <p className="sr-only" aria-live="polite">
+        {title}
+      </p>
       <motion.header
         key={title}
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.3 }}
-        aria-live="polite"
       >
         <h1 ref={heading} tabIndex={-1} className="max-w-[18ch] title-big sign outline-none">
           {title}
@@ -163,6 +170,12 @@ function Order({
             <>
               <dt>Name</dt>
               <dd className="wrap-anywhere">{order.buyerName}</dd>
+            </>
+          )}
+          {order.paidAt && (
+            <>
+              <dt>Bought on</dt>
+              <dd>{formatMoment(order.paidAt)}</dd>
             </>
           )}
           <dt>Order number</dt>
@@ -210,7 +223,7 @@ function tell({ status, paymentStatus, seats, totalCents }: OrderDetails): {
     case 'paid':
       return {
         title: seats.length === 1 ? 'The seat is yours' : `The ${seats.length} seats are yours`,
-        body: 'Show each code at the door. Discounted tickets also need the proof.',
+        body: 'Show each code at the door. Discounted tickets also need the proof. Copy the private link below to open this order later or on another device. The browser used to buy forgets it after 24 hours.',
       };
     case 'paying':
       return {
@@ -258,8 +271,9 @@ function Waiting({ order }: { order: OrderDetails }) {
   );
 }
 
-function TryAgain({ order, onEnd }: { order: OrderDetails; onEnd: () => void }) {
-  const left = useCountdown(order, () => setTimeout(onEnd, ASK_AGAIN));
+function TryAgain({ order, onEnd }: { order: OrderDetails; onEnd: () => Promise<boolean> }) {
+  const askForEnd = useInsistence(onEnd);
+  const left = useCountdown(order, () => setTimeout(askForEnd, ASK_AGAIN));
   return (
     <div className="flex flex-wrap items-center gap-4">
       <Link href={`/events/${order.eventId}/checkout`} className="button button-main">
@@ -336,7 +350,7 @@ function Cancellation({
     setIsBusy(true);
     setMessage(null);
     try {
-      const next = await api.cancelOrder(order.id, readCode());
+      const next = await api.cancelOrder(order.id, order.accessCode);
       dialog.current?.close();
       onCancelled(next);
       router.refresh();

@@ -12,14 +12,17 @@ export type Line =
   | { stage: 'checking' }
   | { stage: 'inside'; stay: { secondsLeft: number } | null }
   | { stage: 'not_open'; opensAt: string }
-  | { stage: 'in_line'; place: LinePlace; isOffline: boolean }
+  | { stage: 'in_line'; place: LinePlace; isOffline: boolean; isPaused: boolean }
   | { stage: 'time_over' }
+  | { stage: 'left' }
   | { stage: 'ended' }
   | { stage: 'removed' };
 
 export const LOST_PLACE =
   'Your place was lost, because this page was without connection for too long. You entered the line again.';
 export const MISSED_TURN = 'Nobody went in within 60 seconds, so your place moved to the end of the line.';
+
+const OTHER_TABS = 'seatrush-line';
 
 export function useLine(event: EventDetails) {
   const router = useRouter();
@@ -28,6 +31,8 @@ export function useLine(event: EventDetails) {
   const [problem, setProblem] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const visit = useRef(0);
+  const isLeaving = useRef(false);
+  const otherTabs = useRef<BroadcastChannel>(undefined);
 
   const goIn = useCallback(async () => {
     const { secondsLeft } = await api.enter(event.id);
@@ -48,14 +53,22 @@ export function useLine(event: EventDetails) {
       const place = await api.joinLine(event.id);
       if (isOld()) return;
       if (place.phase === 'called' || place.phase === 'inside') await goIn();
-      else setLine({ stage: 'in_line', place, isOffline: false });
+      else {
+        setProblem((now) => (now === LOST_PLACE ? now : null));
+        setLine({ stage: 'in_line', place, isOffline: false, isPaused: place.paused });
+      }
     } catch (error) {
       if (isOld()) return;
-      if (error instanceof ApiProblem && error.code === 'line_not_open' && error.details.opensAt)
+      if (error instanceof ApiProblem && error.code === 'line_not_open' && error.details.opensAt) {
+        setProblem(null);
         return setLine({ stage: 'not_open', opensAt: error.details.opensAt });
+      }
       if (hasCode(error, 'sale_closed')) return setLine({ stage: 'ended' });
       if (hasCode(error, 'not_found')) return setLine({ stage: 'removed' });
-      if (hasCode(error, 'no_line')) return setLine({ stage: 'inside', stay: null });
+      if (hasCode(error, 'no_line')) {
+        setProblem(null);
+        return setLine({ stage: 'inside', stay: null });
+      }
       setProblem(messageOf(error));
       if (!hasCode(error, 'cookies_blocked')) setTimeout(() => !isOld() && void arrive(), RETRY);
     }
@@ -69,9 +82,26 @@ export function useLine(event: EventDetails) {
     };
   }, [hasLine, arrive]);
 
-  const receive = useEffectEvent((next: LinePlace) => {
+  const leaveWithOtherTab = useEffectEvent(() => {
     if (line.stage !== 'in_line') return;
-    if (next.phase === 'none' && !next.paused) {
+    visit.current++;
+    setLine({ stage: 'left' });
+  });
+
+  useEffect(() => {
+    if (!hasLine || typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel(OTHER_TABS);
+    otherTabs.current = channel;
+    channel.onmessage = ({ data }) => {
+      if (data === event.id) leaveWithOtherTab();
+    };
+    return () => channel.close();
+  }, [hasLine, event.id]);
+
+  const receive = useEffectEvent((next: LinePlace) => {
+    if (line.stage !== 'in_line' || isLeaving.current) return;
+    if (next.phase === 'none' && next.paused) return setLine({ ...line, isOffline: false, isPaused: true });
+    if (next.phase === 'none') {
       setProblem(LOST_PLACE);
       return void arrive();
     }
@@ -79,7 +109,7 @@ export function useLine(event: EventDetails) {
     if (next.phase === 'ended') return setLine({ stage: 'ended' });
     if (line.place.phase === 'called' && next.phase === 'waiting') setProblem(MISSED_TURN);
     if (next.phase === 'called') setProblem(null);
-    setLine({ stage: 'in_line', place: next, isOffline: false });
+    setLine({ stage: 'in_line', place: next, isOffline: false, isPaused: next.paused });
   });
 
   const isInLine = line.stage === 'in_line';
@@ -105,7 +135,9 @@ export function useLine(event: EventDetails) {
 
   const leave = async () => {
     setIsBusy(true);
+    isLeaving.current = true;
     visit.current++;
+    otherTabs.current?.postMessage(event.id);
     await api.leaveLine(event.id).catch(() => undefined);
     router.push('/');
   };

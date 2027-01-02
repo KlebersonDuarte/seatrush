@@ -118,6 +118,7 @@ export function EventForm({ rooms, today, startsAt, salesOpenAt }: Props) {
         show({ [field]: area ? `${area}: ${error.message}` : error.message });
       } else if (hasCode(error, 'event_exists')) {
         saveDraft(null);
+        setDraft((published) => ({ ...published, id: createKey() }));
         setFailure(
           <>
             This event was already published.{' '}

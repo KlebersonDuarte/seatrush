@@ -99,7 +99,8 @@ public sealed record TestOrganizer(ITestSystem System, string Username, HttpClie
     }
 
     public async IAsyncEnumerable<SalesUpdate> WatchAsync(
-        Guid eventId, WebApplicationFactory<Program>? api = null, string? cookie = null, string? site = null)
+        Guid eventId, WebApplicationFactory<Program>? api = null, string? cookie = null, string? site = null,
+        string? origin = null, string? forwardedHost = null)
     {
         await using var connection = new HubConnectionBuilder()
             .WithUrl("https://localhost/live/sales", options =>
@@ -113,6 +114,8 @@ public sealed record TestOrganizer(ITestSystem System, string Username, HttpClie
                     {
                         request.Headers.Cookie = cookie ?? Cookie;
                         if (site is not null) request.Headers["Sec-Fetch-Site"] = site;
+                        if (origin is not null) request.Headers.Origin = origin;
+                        if (forwardedHost is not null) request.Headers["X-Forwarded-Host"] = forwardedHost;
                     };
                     return await client.ConnectAsync(context.Uri, cancellation);
                 };

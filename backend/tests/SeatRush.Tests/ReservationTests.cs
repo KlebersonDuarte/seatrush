@@ -99,6 +99,37 @@ public sealed class ReservationTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task Reserving_and_paying_keep_the_browser_recognized_for_another_day()
+    {
+        var sale = await TestSale.CreateAsync(fixture, seats: 2);
+        var cookie = await TestLine.CookieAsync(fixture);
+        var buyer = fixture.Visitor();
+        buyer.DefaultRequestHeaders.Add("Cookie", cookie);
+
+        foreach (var answer in new[] { await sale.ReserveAsync(buyer, 0), await sale.PayAsync(buyer) })
+        {
+            answer.EnsureSuccessStatusCode();
+            var renewed = answer.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith(cookie, StringComparison.Ordinal));
+            Assert.Contains("max-age=86400", renewed);
+        }
+    }
+
+    [Fact]
+    public async Task Answers_about_people_are_never_kept_by_the_browser()
+    {
+        var sale = await TestSale.CreateAsync(fixture, seats: 2);
+        var buyer = await fixture.BuyerAsync();
+        (await sale.ReserveAsync(buyer, 0)).EnsureSuccessStatusCode();
+
+        foreach (var path in new[] { $"{sale.Path}/reservation", "/api/v1/orders", $"/api/v1/orders/{Guid.NewGuid()}" })
+        {
+            var answer = await buyer.GetAsync(path);
+            Assert.True(answer.Headers.CacheControl?.NoStore, path);
+            Assert.Equal("nosniff", answer.Headers.GetValues("X-Content-Type-Options").Single());
+        }
+    }
+
+    [Fact]
     public async Task The_buyer_code_is_protected_in_the_browser_and_never_stored()
     {
         var sale = await TestSale.CreateAsync(fixture, seats: 10);

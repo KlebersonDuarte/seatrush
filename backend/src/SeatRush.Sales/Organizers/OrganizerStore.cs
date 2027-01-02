@@ -31,6 +31,16 @@ public sealed class OrganizerStore(NpgsqlDataSource database)
             """, new { username, atOnce, interval }, cancellationToken: cancellation));
     }
 
+    public async Task ForgetEndedAsync(CancellationToken cancellation)
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellation);
+        await connection.ExecuteAsync(new CommandDefinition("""
+            DELETE FROM organizer_sessions WHERE expires_at <= now();
+            DELETE FROM sign_in_attempts WHERE username IN (
+                SELECT username FROM sign_in_attempts WHERE forgotten_at <= now() FOR UPDATE SKIP LOCKED)
+            """, cancellationToken: cancellation));
+    }
+
     public async Task<Credentials?> FindCredentialsAsync(string username, CancellationToken cancellation)
     {
         await using var connection = await database.OpenConnectionAsync(cancellation);

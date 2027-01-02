@@ -43,6 +43,7 @@ export function RoomMap({ layout, areas, lookOf, lit, onToggle }: Props) {
   const [isWhole, setIsWhole] = useState(false);
   const [activeId, setActiveId] = useState(() => layout.rows[0]?.seats[0]?.id ?? '');
   const target = useRef<string | null>(null);
+  const framed = useRef<boolean>(undefined);
   const isLarge = layout.rows.reduce((total, { seats }) => total + seats.length, 0) > LARGE_ROOM;
   const [near, setNear] = useState({ from: 0, to: isLarge ? FIRST_ROWS : layout.rows.length });
 
@@ -76,6 +77,9 @@ export function RoomMap({ layout, areas, lookOf, lit, onToggle }: Props) {
 
   useLayoutEffect(() => {
     const element = frame.current;
+    const isSameView = framed.current === isWhole;
+    framed.current = isWhole;
+    if (isSameView) return findNearRows();
     if (!element || isWhole) return;
     element.scrollTop = element.scrollHeight;
     element.scrollLeft = (element.scrollWidth - element.clientWidth) / 2;

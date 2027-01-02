@@ -12,7 +12,7 @@ import type { EventDetails, MapSeat, PriceType, Reservation } from '@/lib/types'
 import type { Line } from '@/lib/use-line';
 import { type LiveState, useLiveRoom } from '@/lib/use-live-room';
 import { useReady } from '@/lib/use-ready';
-import { useCountdown, useReturn } from '@/lib/use-time';
+import { secondsUntil, useCountdown, useInsistence, useReturn } from '@/lib/use-time';
 import { Fader } from './fader';
 import { RemovedEvent } from './message-page';
 import { type Message, Notice } from './notice';
@@ -32,6 +32,17 @@ const LIVE_NOTICE: Partial<Record<LiveState, string>> = {
 
 const ENTRY_PAUSED =
   'The organizer paused the sale for a moment. Keep your choices here and reserve them when it returns.';
+
+async function explainEnd(reservationId: string) {
+  const order = await api.readOrder(reservationId).catch(() => null);
+  if (order?.status === 'paid')
+    return 'The payment was approved and the seats are yours. See them in My tickets.';
+  if (order?.status === 'released') return 'You released these seats. They are free for everyone again.';
+  const isOver = order?.status === 'expired' || order?.status === 'reserved';
+  if (isOver && (!order.paymentStatus || order.paymentStatus === 'declined'))
+    return 'The time ended and your seats are free for everyone again. Choose again if you want.';
+  return 'Your reservation ended.';
+}
 
 type Admission = Extract<Line, { stage: 'checking' | 'inside' | 'not_open' }>;
 
@@ -64,6 +75,7 @@ export function SeatPicker({
   const [message, setMessage] = useState<Message | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const map = useRef<HTMLElement>(null);
+  const hasRestored = useRef(false);
   const { statuses } = room;
 
   const isOpeningNew = Date.parse(room.salesOpenAt) !== Date.parse(event.salesOpenAt);
@@ -82,18 +94,34 @@ export function SeatPicker({
   }, [event.id]);
 
   useEffect(() => {
+    void readReservation();
+    if (hasRestored.current) return;
+    hasRestored.current = true;
     const saved = [...loadChoices(event.id)].filter(([id]) => places.has(id)).slice(0, MOST_SEATS);
     if (saved.length > 0) {
       setChoices(new Map(saved));
       setCount(saved.length);
     }
-    void readReservation();
   }, [event.id, places, readReservation]);
 
-  useReturn(() => {
-    void readReservation();
-    router.refresh();
+  const checkReservation = async () => {
+    const before = reservation;
+    const current = await readReservation();
+    if (before && current === null) setMessage({ text: await explainEnd(before.id) });
+    return current;
+  };
+
+  // Without an answer there is no connection, and a refresh would replace this page with the error of the browser.
+  useReturn(async () => {
+    if ((await checkReservation()) !== undefined) router.refresh();
   });
+
+  const openSale = useInsistence(async () => {
+    if ((await readReservation()) === undefined) return false;
+    router.refresh();
+    return true;
+  });
+  const endReservation = useInsistence(async () => (await checkReservation()) !== undefined);
 
   const change = (next: ReadonlyMap<string, PriceType>) => {
     setChoices(next);
@@ -231,13 +259,6 @@ export function SeatPicker({
     return error.message;
   };
 
-  const endReservation = async () => {
-    if ((await readReservation()) === null)
-      setMessage({
-        text: 'The time ended and your seats are free for everyone again. Choose again if you want.',
-      });
-  };
-
   const release = async () => {
     setIsBusy(true);
     try {
@@ -288,7 +309,7 @@ export function SeatPicker({
           <Opening
             event={event}
             waitingRoomAt={line.stage === 'not_open' ? line.opensAt : null}
-            onOpen={line.stage === 'not_open' ? onReturn : () => router.refresh()}
+            onOpen={line.stage === 'not_open' ? onReturn : openSale}
           />
         ) : event.status === 'closed' ? (
           <p className="text-lg">The sale for this event has ended.</p>
@@ -306,6 +327,11 @@ export function SeatPicker({
           </Party>
         ) : (
           <p className="text-lg text-mist">{problem ?? 'Checking if there is a line at the door.'}</p>
+        )}
+        {event.status === 'scheduled' && (
+          <div className="mt-3">
+            <Notice message={problem ? { text: problem, isProblem: true } : null} />
+          </div>
         )}
       </section>
 
@@ -411,10 +437,7 @@ function Opening({
   onOpen: () => void;
 }) {
   const opensAt = waitingRoomAt ?? event.salesOpenAt;
-  const source = useMemo(
-    () => ({ secondsLeft: (Date.parse(opensAt) - Date.parse(event.now)) / 1000 }),
-    [opensAt, event.now],
-  );
+  const source = useMemo(() => ({ secondsLeft: secondsUntil(opensAt, event.now) }), [opensAt, event.now]);
   const left = useCountdown(source, onOpen);
   return (
     <div>

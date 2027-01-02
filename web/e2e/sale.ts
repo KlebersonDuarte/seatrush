@@ -5,6 +5,8 @@ import type { MapSeat } from '@/lib/types';
 export const ON_SALE = '0e000000-0000-4000-8000-000000000001';
 export const SCHEDULED = '0e000000-0000-4000-8000-000000000002';
 export const ONE_AT_A_TIME = '0e000000-0000-4000-8000-0000000000bb';
+export const TWO_TABS = '0e000000-0000-4000-8000-0000000000cc';
+export const OPENS_TODAY = '0e000000-0000-4000-8000-0000000000dd';
 
 export const seatOf = (page: Page, seat: MapSeat) => page.locator(`[data-seat="${seat.id}"]`);
 export const reserveButton = (page: Page) => page.getByRole('button', { name: /^Reserve \d/ });
@@ -46,6 +48,16 @@ export async function reserve(page: Page, seats: MapSeat[]) {
   await reserveButton(page).click();
   await expect(page.getByRole('heading', { name: 'Pay for your seats' })).toBeVisible();
 }
+
+export const payButton = (page: Page) => page.getByRole('button', { name: /^Pay R\$/ });
+
+export async function pay(page: Page, scenario?: string) {
+  await page.getByRole('textbox', { name: /Name on the tickets/ }).fill('Marina Synthetic');
+  if (scenario) await page.getByRole('radio', { name: scenario }).check();
+  await payButton(page).click();
+}
+
+export const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
 
 export class OtherBuyer {
   private isInside = false;

@@ -40,11 +40,6 @@ public static class OrganizerEndpoints
         app.MapHub<SalesHub>("/live/sales", hub => hub.Transports = HttpTransportType.WebSockets);
 
         var organizer = app.MapGroup("/api/v1/organizer").RequireAuthorization();
-        organizer.AddEndpointFilter((context, next) =>
-        {
-            context.HttpContext.Response.Headers.CacheControl = "no-store";
-            return next(context);
-        });
 
         organizer.MapPost("/session", SignInAsync).AllowAnonymous();
         organizer.MapGet("/session", (ClaimsPrincipal user) => Results.Ok(new { username = user.Identity!.Name }));
@@ -154,6 +149,8 @@ public static class OrganizerEndpoints
         ChangeResult.UnknownEvent => EventEndpoints.UnknownEvent(),
         ChangeResult.AlreadyOpen => Problems.Conflict(
             "already_open", "The sale is open or opens in a few seconds, so this can no longer change."),
+        ChangeResult.HasOrders => Problems.Conflict(
+            "event_has_orders", "People already reserved seats in this event, so it cannot be removed."),
         ChangeResult.SaleClosed => Problems.Conflict("sale_closed", "The sale for this event has ended."),
         ChangeResult.OpeningInThePast => OpeningInThePast(),
         ChangeResult.OpeningTooLate => OpeningTooLate(),
