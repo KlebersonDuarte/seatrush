@@ -57,6 +57,12 @@ jobs:
       - uses: actions/checkout@v7
       - run: docker compose up --build --detach
       - run: sh scripts/smoke-test.sh
+      - name: The images also build for ARM computers
+        run: |
+          docker buildx build --platform linux/arm64 --target api --output type=local,dest=arm .
+          docker buildx build --platform linux/arm64 --target kind deploy/toolbox
+          header=$(od -An -tu4 -j60 -N4 arm/app/SeatRush.Api.dll)
+          test "$(od -An -tx2 -j$((header + 4)) -N2 arm/app/SeatRush.Api.dll)" = ' d11d'
       - uses: actions/setup-node@v7
         with:
           node-version: 24

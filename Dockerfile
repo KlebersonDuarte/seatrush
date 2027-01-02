@@ -1,6 +1,6 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0.405-noble AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.405-noble AS build
 WORKDIR /source
-ARG TARGETARCH=amd64
+ARG TARGETARCH
 COPY backend/global.json backend/Directory.Build.props ./
 COPY backend/src/SeatRush.Api/SeatRush.Api.csproj backend/src/SeatRush.Api/packages.lock.json src/SeatRush.Api/
 COPY backend/src/SeatRush.Messages/SeatRush.Messages.csproj backend/src/SeatRush.Messages/packages.lock.json src/SeatRush.Messages/
