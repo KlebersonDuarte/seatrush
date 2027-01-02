@@ -1,6 +1,9 @@
+using System.Net;
 using Dapper;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using SeatRush.Api.Organizers;
 using SeatRush.Sales.Database;
 using SeatRush.Sales.Reservations;
 
@@ -52,6 +55,36 @@ public sealed class DatabaseTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task A_room_never_sells_more_than_ten_thousand_seats()
+    {
+        await TestSale.CreateAsync(fixture, seats: 10_000);
+
+        var refusal = await Assert.ThrowsAsync<PostgresException>(() => TestSale.CreateAsync(fixture, seats: 10_001));
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, refusal.SqlState);
+    }
+
+    [Fact]
+    public async Task Renewing_the_demonstration_never_gives_the_public_password_back()
+    {
+        var name = TestOrganizer.NewName();
+        await PrepareAsync("the-password-of-the-repository");
+        await TestOrganizer.SavePasswordAsync(fixture, name, TestOrganizer.Password);
+
+        await PrepareAsync("the-password-of-the-repository");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await TestOrganizer.SignInAsync(
+            fixture.Visitor(), name, TestOrganizer.Password)).StatusCode);
+
+        Task PrepareAsync(string password) => OrganizerCommand.CreateWhenMissingAsync(
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:SeatRush"] = fixture.OwnerConnection,
+                ["Organizer:Password"] = password
+            }).Build(), name);
+    }
+
+    [Fact]
     public async Task A_database_from_part_one_keeps_its_reservations()
     {
         var connection = await fixture.CreateDatabaseAsync("part_one");
@@ -75,7 +108,7 @@ public sealed class DatabaseTests(ApiFixture fixture)
 
         DatabaseSetup.Migrate(connection);
 
-        Assert.Equal((7L, 1L, "beams"), await database.QuerySingleAsync<(long, long, string)>("""
+        Assert.Equal((8L, 1L, "beams"), await database.QuerySingleAsync<(long, long, string)>("""
             SELECT (SELECT count(*) FROM schemaversions),
                    (SELECT count(*) FROM orders WHERE status = 'reserved' AND access_code IS NOT NULL),
                    (SELECT artwork FROM events)

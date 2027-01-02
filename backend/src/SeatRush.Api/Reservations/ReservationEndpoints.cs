@@ -50,6 +50,7 @@ public static class ReservationEndpoints
             return Problems.InvalidRequest("Each seat can be chosen only once.");
         if (await gate.FindObstacleAsync(context, eventId, session.Buyer, cancellation) is { } obstacle) return obstacle;
 
+        BuyerSession.Start(context);
         return await store.ReserveAsync(eventId, session.Buyer, choices, cancellation) switch
         {
             ReserveResult.Created created => Results.Created((string?)null, created.Reservation),

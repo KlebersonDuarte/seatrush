@@ -52,6 +52,7 @@ public static class OrderEndpoints
         if (name.Length is 0 or > LongestName || name.Any(char.IsControl))
             return Problems.InvalidRequest($"The name must have from 1 to {LongestName} characters.");
 
+        BuyerSession.Start(context);
         var access = new OrderAccess(session.Buyer, null);
         var result = await payments.StartAsync(
             eventId, session.Buyer, idempotencyKey.Value, name, request.Scenario, cancellation);

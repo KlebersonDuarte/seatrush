@@ -28,7 +28,7 @@ public abstract record PublishResult
 
 public enum EventFault { UnknownRoom, WrongAreas, OpeningInThePast, OpeningTooLate, TooFarAhead }
 
-public enum ChangeResult { Done, UnknownEvent, AlreadyOpen, SaleClosed, OpeningInThePast, OpeningTooLate }
+public enum ChangeResult { Done, UnknownEvent, AlreadyOpen, HasOrders, SaleClosed, OpeningInThePast, OpeningTooLate }
 
 public sealed record AreaSales(string Area, int Seats, int Full, int Half, int Senior, int Held)
 {

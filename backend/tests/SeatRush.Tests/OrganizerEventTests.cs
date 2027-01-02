@@ -244,6 +244,22 @@ public sealed class OrganizerEventTests(ApiFixture fixture)
     }
 
     [Fact]
+    public async Task An_event_with_orders_stays_even_when_its_opening_moves_to_the_future()
+    {
+        var organizer = await TestOrganizer.CreateAsync(fixture);
+        var sale = await TestSale.CreateAsync(fixture, seats: 2);
+        await organizer.OwnAsync(sale);
+        (await sale.ReserveAsync(await fixture.BuyerAsync(), 0)).EnsureSuccessStatusCode();
+        await sale.OpenInAsync("7 days");
+
+        await ProblemAssert.RefusedAsync(
+            await organizer.Client.DeleteAsync($"{TestOrganizer.Path}/events/{sale.EventId}"),
+            HttpStatusCode.Conflict, "event_has_orders");
+
+        Assert.Equal((0, 1), await sale.AuditAsync());
+    }
+
+    [Fact]
     public async Task The_line_ends_when_its_event_is_removed()
     {
         var organizer = await TestOrganizer.CreateAsync(fixture);
