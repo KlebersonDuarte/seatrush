@@ -2,7 +2,7 @@
 
 Numbered seat ticket sales that survive the opening rush. The main promise: **a seat is never sold twice, whatever fails.**
 
-> In development. Parts 1 to 6 of 7 are ready: seats, reservations, simulated payment, tickets, cancellation, the buyer site with a live map, the virtual line, the organizer panel and automatic scaling in Kubernetes. The final review comes next. Shows, people and prices are fictitious.
+Version 1.0.0 has the buyer site with a live map, a fair virtual line, simulated payment, tickets, cancellation, an organizer panel and automatic scaling in Kubernetes. Shows, people and prices are fictitious.
 
 ## Run
 
@@ -18,7 +18,7 @@ The site is made with Next.js, Tailwind CSS and Motion. The home page is the fro
 
 ### See the line move
 
-`Doors at Nine` opens three minutes after the command above and lets in three people at a time. Open its page in the browser and send a synthetic crowd to the same door:
+`Doors at Nine` opens three minutes after the command above and lets in three people at a time. Open its page in the browser and send a synthetic crowd to the same door. This script needs Node.js 24:
 
 ```sh
 node scripts/crowd.mjs 20
@@ -26,7 +26,7 @@ node scripts/crowd.mjs 20
 
 ### Enter as the organizer
 
-Open `http://localhost:4101/organizer` and sign in with the user `demo`. The local password is in `compose.yaml`, next to `Organizer__Password`. There you publish an event, open the sale, pause the entry and watch the room fill from the booth at the back of the house.
+Open `http://localhost:4101/organizer` and sign in with the user `demo`. The local password is in `compose.yaml`, next to `Organizer__Password`. It is only used to create the account, so starting the system again never replaces a password that you changed. There you publish an event, open the sale, pause the entry and watch the room fill from the booth at the back of the house.
 
 There is no public registration. This command creates another account, or replaces the password of an existing one and ends its sessions. The password needs at least 12 characters:
 
@@ -120,7 +120,7 @@ stateDiagram-v2
 - **The line does not decide who gets a seat.** It only limits how many people try at the same time. PostgreSQL still decides.
 - **Whoever is inside keeps buying if Redis stops.** The pass is a signed cookie that the API can check alone. Nobody new goes in until Redis returns, and Redis writes the line to disk to restore the places.
 - **An open page holds the place.** Two minutes without the page gives the place to the next person. Time with the whole system stopped does not count. The same browser has a single place, in any number of tabs.
-- **Repeating requests does not help.** Each buyer has 40 requests at once and 4 more per second.
+- **Repeating commands does not help.** Each buyer can send 40 at once, such as entering the line or reserving, and 4 more per second. Reading pages has no limit.
 
 ## How the map stays live
 
@@ -137,7 +137,7 @@ The browser only talks to the site, which forwards `/api` and `/live` to the API
 - **Each organizer reaches only their own events.** The event of someone else answers as if it did not exist, also in the live channel.
 - **The session can end at any moment.** The browser keeps a random code in a protected cookie, and PostgreSQL keeps only its hash. Signing out or changing the password closes every open panel within a second.
 - **Guessing is slow.** Five attempts at once per user name, then one every 12 seconds. An unknown name takes the same time and receives the same answer as a wrong password.
-- **Other sites cannot send commands.** The session is ignored when the browser says that the request came from another address.
+- **Other pages cannot use the session.** It is ignored when the browser says that the request, or the live channel, came from another address.
 - **The organizer sees totals, never people.** No name, order or ticket of a buyer reaches the panel.
 - **The pause is stored in PostgreSQL.** It works even while Redis is stopped. Whoever is already inside finishes the purchase.
 
@@ -161,7 +161,7 @@ flowchart LR
 - **Broken messages step aside.** After five failed attempts they go to a separate queue and the others continue. Lost connections and database problems never count as a failure of the message.
 - **Half price by law.** `half` uses the reserved 40%. `senior` has its own legal right, without a limit, and does not use that reserve.
 
-The worker erases the name, the order code and the tickets 30 days after the event. It works in small batches, so a large event or a locked order does not stop it. The API connects with a database user that cannot change prices, past orders or the structure. The buyer code is stored only as a hash.
+The worker erases the name, the order code and the tickets 30 days after the event, and the ended sessions of organizers every hour. It works in small batches, so a large event or a locked order does not stop it. The API connects with a database user that cannot change the amount of an order or a payment, the accounts of organizers or the structure. It can add and remove events with their prices, because organizers publish them through it. The buyer code is stored only as a hash.
 
 ## How it runs in Kubernetes
 
@@ -184,7 +184,7 @@ flowchart LR
 - **A copy is ready while it can answer, even without the database.** Otherwise every copy would leave at once, and people would see an error instead of an explanation. It only needs the database to start.
 - **The worker has a fixed number of copies.** With 3,000 people, at most 4 payment requests waited, for less than a second. Scaling it would solve nothing.
 - **Closed by default.** No container runs as root, writes to its own disk unless it is a database or a cache, or receives a token of the cluster unless it needs one. The entrance can read the passwords of the namespace, because Traefik requires it, but the network keeps it away from the databases. The databases only accept the programs that use them.
-- **Passwords are created inside the cluster** the first time, and never written in the repository.
+- **Passwords of the services are created inside the cluster** the first time, and never written in the repository. Only the demonstration organizer uses the same local password as above.
 
 ### Measured result
 
@@ -223,7 +223,7 @@ npm test
 npm run e2e
 ```
 
-They publish a show, follow its sale and pause it, wait in line and go in when called, buy tickets on a 320 px phone and with the keyboard alone, measure how fast a change reaches another screen, drop connections and answers, enlarge the text, look for accessibility problems with axe and open a room with 10,000 seats.
+They publish a show, follow its sale and pause it, recover from lost answers, closed connections and a second tab, wait in line and go in when called, buy tickets on a 320 px phone and with the keyboard alone, measure how fast a change reaches another screen, drop connections and answers, enlarge the text, look for accessibility problems with axe and open a room with 10,000 seats.
 
 ## Known limits
 
@@ -231,9 +231,13 @@ They publish a show, follow its sale and pause it, wait in line and go in when c
 - If Redis loses its data, everyone enters the line again. Reservations and payments are not affected.
 - The sale ends when the event starts. A reservation made before that cannot start a payment afterwards.
 - A payment that never gets an answer stays as `requested` after its order expires. A real provider would need a daily check of these cases.
-- The limit of requests per buyer is counted by each copy of the API, so it grows with the number of copies. The limit of sign-in attempts is shared.
+- Someone who knows the user name of an organizer can send wrong passwords and delay a new sign-in with that name. Sessions already open continue.
+- The browser remembers a buyer for 24 hours after the last reservation or payment. Later, the tickets open with the private link of the order.
+- The limit of commands per buyer is counted by each copy of the API, so it grows with the number of copies. The limit of sign-in attempts is shared.
 - The cluster has one computer and one copy of each database. It shows recovery, not high availability: while PostgreSQL restarts, nobody buys.
 - A published event cannot be edited, so nobody buys under one price and reads another. Before the opening it can be removed and published again.
+- Starting the demonstration again gives its four events new dates, so the 30 days to erase their purchases also start again.
+- The browser tests only use Google Chrome.
 - The passwords and the pass key in `compose.yaml` are only for local use, and the ports only answer on this computer.
 
 ## License
